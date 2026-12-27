@@ -1,7 +1,7 @@
 name: Replay150 development checks
 on:
   push:
-    branches: [dev/0.2.4-audio]
+    branches: [dev/0.2.5-gpu]
 permissions:
   contents: read
 jobs:
@@ -28,11 +28,12 @@ jobs:
           7z e "$RUNNER_TEMP/previous.exe" -o"$RUNNER_TEMP/media" ffmpeg.exe
           echo "ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07  $RUNNER_TEMP/media/ffmpeg.exe" | sha256sum -c -
           makensis -V2 -DFFMPEG="$RUNNER_TEMP/media/ffmpeg.exe" setup.nsi
-          sha256sum Replay150-Setup.exe > SHA256SUMS.txt
+          sha256sum Replay150-Setup.exe Replay150-Benchmark.exe > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Replay150-0.2.4-preview
+          name: Replay150-0.2.5-preview
           path: |
             Replay150-Setup.exe
+            Replay150-Benchmark.exe
             SHA256SUMS.txt
           retention-days: 14

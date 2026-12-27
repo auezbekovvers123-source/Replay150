@@ -1,4 +1,4 @@
-# Replay150 Studio 0.2.4 Preview
+# Replay150 Studio 0.2.5 Preview
 
 The Windows x64 build was cross-compiled on Linux. No Windows hardware measurements were collected.
 

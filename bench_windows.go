@@ -71,7 +71,12 @@ func run(round, id int, dir string) (v result) {
 			cfg.AudioKbps = 0
 		}
 		cfg.Encoder = (id - 1) % 2
+		v.CapturePath = "D3D11 to NVENC"
+		if cfg.Encoder == radeon {
+			v.CapturePath = "D3D11 to AMF"
+		}
 		if cpuConvert[id] {
+			v.CapturePath = "CPU conversion to AMF"
 			cfg.Encoder = compatibility
 		}
 		if id == 3 || id == 4 {

@@ -68,3 +68,39 @@ func TestLocalReport(t *testing.T) {
 		t.Fatal("1080p60")
 	}
 }
+
+func TestHybridPaths(t *testing.T) {
+	c := defaults
+	c.Encoder = automatic
+	var r localReport
+	if err := json.Unmarshal([]byte(`{"AMDCPUConversion":[true],"Runs":[
+		{"Mode":"NVENC 720p30","LossPct":2,"Main":{"FPS":500,"Low1":250}},
+		{"Mode":"AMF 720p30","LossPct":1.6,"Main":{"FPS":502,"Low1":251}}]}`), &r); err != nil {
+		t.Fatal(err)
+	}
+	pair := r.Runs
+	r.Runs = append(append(r.Runs, pair...), pair...)
+	if p := plan(c, true, true, r); p[0] != 0 {
+		t.Fatal("marginal CPU conversion win", p)
+	}
+	r.AMDCPUConversion[0] = false
+	if p := plan(c, true, true, r); len(p) != 3 || p[0] != radeon || p[1] != 0 || p[2] != compatibility {
+		t.Fatal("native fallback order", p)
+	}
+	r.AMDCPUConversion[0] = true
+	for i := 1; i < 6; i += 2 {
+		r.Runs[i].LossPct = 1
+	}
+	if p := plan(c, true, true, r); p[0] != compatibility {
+		t.Fatal("clear CPU conversion win", p)
+	}
+	for _, height := range []int{0, 720, 1080} {
+		for _, enc := range []int{0, radeon, compatibility} {
+			c.Height, c.Encoder = height, enc
+			args := strings.Join(c.args(42), " ")
+			if strings.Contains(args, "hwdownload") != (enc == compatibility) || !strings.Contains(args, "gfxcapture=hwnd=42") || !strings.Contains(args, "d3d11va=gpu:") {
+				t.Fatal(args)
+			}
+		}
+	}
+}

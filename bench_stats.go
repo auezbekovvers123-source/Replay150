@@ -28,6 +28,7 @@ func measure(a []float64) metrics {
 }
 
 type result struct {
+	CapturePath      string
 	Load             string
 	Round            int
 	Mode             string
@@ -80,10 +81,10 @@ func (r *report) recommend() {
 const reportPage = `<!doctype html><meta charset=utf-8><title>Replay150 · Benchmark</title>
 <style>body{background:#101418;color:#edf2f6;font:16px system-ui;max-width:1100px;margin:5vh auto;padding:24px}h1{letter-spacing:-1px}small,th{color:#9cb2bf}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:10px;border-bottom:1px solid #303943}td:nth-child(2){text-align:left}meter{accent-color:#5ef0ce;width:90px}b{color:#68dcca}em{color:#ffb484}</style>
 <small>REPLAY150 &nbsp; / &nbsp; DIRECTX 11 &nbsp; / &nbsp; 1920 × 1080</small>
-<h1>{{.Renderer}}</h1><p>Benchmark v4 · {{if .Full}}150 s with desktop audio{{else}}15 s without audio{{end}}. {{if .AMDCPUConversion}}AMF CPU fallback attempts in order 720p30, 1080p60, 720p60, 1080p30 · {{.AMDCPUConversion}}{{end}}</p><p>Detected {{range .GPUs}} · {{.}}{{end}}</p>
+<h1>{{.Renderer}}</h1><p>Benchmark v5 · {{if .Full}}150 s with desktop audio{{else}}15 s without audio{{end}}. Paths show requested processing. Drivers may copy frames across GPUs.</p><p>Detected {{range .GPUs}} · {{.}}{{end}}</p>
 {{range .Advice}}<p><b>{{.}}</b></p>{{end}}
 <table><tr><th>Run</th><th>Capture</th><th>FPS</th><th>1% low</th><th>0.1% low</th><th>Worst ms</th><th>Loss %</th><th>Save ms</th><th>Save FPS</th><th>CPU / GPU / RAM / VRAM</th></tr>
-{{range .Runs}}<tr><td>{{.Round}}</td><td>{{.Mode}}</td>{{if .Failure}}<td colspan="8"><em>{{.Failure}}</em></td>{{else}}
+{{range .Runs}}<tr><td>{{.Round}}</td><td>{{.Mode}}{{if .CapturePath}}<br><small>{{.CapturePath}}</small>{{end}}</td>{{if .Failure}}<td colspan="8"><em>{{.Failure}}</em></td>{{else}}
 <td><meter min="0" max="150" value="{{printf "%.2f" (remain .LossPct)}}"></meter> {{printf "%.1f" .Main.FPS}}</td>
 <td>{{printf "%.1f" .Main.Low1}}</td><td>{{printf "%.1f" .Main.Low01}}</td><td>{{printf "%.1f" .Main.MaxMS}}</td>
 <td>{{printf "%.2f" .LossPct}}</td>{{if .SaveMS}}<td>{{printf "%.0f" .SaveMS}}</td><td>{{printf "%.1f" .SaveWindow.FPS}}</td>{{else}}<td>—</td><td>{{printf "%.1f" .SaveWindow.FPS}}</td>{{end}}<td>{{.Load}}</td>{{end}}</tr>{{end}}</table>

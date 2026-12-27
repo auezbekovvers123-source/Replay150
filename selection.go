@@ -57,6 +57,11 @@ func (r localReport) pick(c settings) (int, bool) {
 	}
 	for i, s := range strings.Fields("720p30 1080p60 720p60 1080p30") {
 		if s == size && i < len(r.AMDCPUConversion) && r.AMDCPUConversion[i] {
+			// A small difference in median loss can be run-to-run noise.
+			// Avoid downloading every frame unless the CPU path has a clear lead.
+			if lows[0][1] >= 0.95*lows[1][1] && losses[0][1]-losses[1][1] < 1 {
+				return 0, true
+			}
 			return compatibility, true
 		}
 	}
@@ -75,7 +80,7 @@ func plan(c settings, nv, amd bool, r localReport) []int {
 			if best == compatibility {
 				return []int{compatibility, 0}
 			}
-			return []int{radeon, compatibility, 0}
+			return []int{radeon, 0, compatibility}
 		}
 		return []int{0, radeon, compatibility}
 	case radeon:
