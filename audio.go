@@ -9,7 +9,8 @@ import (
 	"unsafe"
 )
 
-func audio(w io.WriteCloser, failed chan bool, hwnd uintptr, mic bool) {
+func audio(dst io.WriteCloser, failed chan bool, hwnd uintptr, mic bool, start time.Time) {
+	w := newPCMQueue(dst)
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer w.Close()
@@ -40,7 +41,7 @@ func audio(w io.WriteCloser, failed chan bool, hwnd uintptr, mic bool) {
 	}
 	if client != nil {
 		defer client.Release()
-		if client.Initialize(0, flags, 1000000, 0, &format, nil) == nil && client.GetService(wca.IID_IAudioCaptureClient, &capture) == nil {
+		if client.Initialize(0, flags, 2000000, 0, &format, nil) == nil && client.GetService(wca.IID_IAudioCaptureClient, &capture) == nil {
 			defer capture.Release()
 			if client.Start() != nil {
 				capture = nil
@@ -51,10 +52,10 @@ func audio(w io.WriteCloser, failed chan bool, hwnd uintptr, mic bool) {
 	}
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
-	buf := make([]byte, 0, 24000)
-	start := time.Now()
+	buf := make([]byte, 0, 57600)
+
 	sent := int64(0)
-	var silent [19200]byte
+	var silent [38400]byte
 	warned := false
 	for range tick.C {
 		if capture != nil {
@@ -62,26 +63,26 @@ func audio(w io.WriteCloser, failed chan bool, hwnd uintptr, mic bool) {
 				var data *byte
 				var n, flags uint32
 				if capture.GetNextPacketSize(&n) != nil {
-					capture = nil
-					break
+					return
 				}
 				if n == 0 {
 					break
 				}
 				if capture.GetBuffer(&data, &n, &flags, nil, nil) != nil {
-					capture = nil
-					break
+					return
 				}
-				if n > 4800 {
+				if n > 9600 {
 					capture.ReleaseBuffer(n)
-					continue
+					return
 				}
 				if flags&2 != 0 || data == nil {
 					buf = append(buf, silent[:n*4]...)
 				} else {
 					buf = append(buf, unsafe.Slice(data, n*4)...)
 				}
-				capture.ReleaseBuffer(n)
+				if capture.ReleaseBuffer(n) != nil {
+					return
+				}
 			}
 		}
 		if capture == nil && !warned {
@@ -89,7 +90,7 @@ func audio(w io.WriteCloser, failed chan bool, hwnd uintptr, mic bool) {
 			warned = true
 		}
 		var err error
-		buf, err = writePCM(w, buf, silent[:], time.Since(start), &sent)
+		buf, err = drainAudio(w, buf, silent[:], time.Since(start), &sent)
 		if err != nil {
 			return
 		}
@@ -98,11 +99,12 @@ func audio(w io.WriteCloser, failed chan bool, hwnd uintptr, mic bool) {
 
 // Feed two stereo sources to one raw PCM pipe without dropping either track.
 func feedAudio(w io.WriteCloser, failed chan bool, hwnd uintptr, c settings) {
+	start := time.Now()
 	if c.Source == 0 {
 		hwnd = 0
 	}
 	if c.Mic == 0 {
-		audio(w, failed, hwnd, false)
+		audio(w, failed, hwnd, false, start)
 		return
 	}
 	defer w.Close()
@@ -110,23 +112,7 @@ func feedAudio(w io.WriteCloser, failed chan bool, hwnd uintptr, c settings) {
 	b, y := io.Pipe()
 	defer a.Close()
 	defer b.Close()
-	go audio(x, failed, hwnd, false)
-	go audio(y, failed, 0, true)
-	var left, right [1920]byte
-	var both [3840]byte
-	for {
-		if _, e := io.ReadFull(a, left[:]); e != nil {
-			return
-		}
-		if _, e := io.ReadFull(b, right[:]); e != nil {
-			return
-		}
-		for i := 0; i < len(left); i += 4 {
-			copy(both[2*i:], left[i:i+4])
-			copy(both[2*i+4:], right[i:i+4])
-		}
-		if _, e := w.Write(both[:]); e != nil {
-			return
-		}
-	}
+	go audio(x, failed, hwnd, false, start)
+	go audio(y, failed, 0, true, start)
+	interleaveAudio(w, a, b)
 }

@@ -1,5 +1,5 @@
 Unicode true
-Name "Replay150 Studio 2.2 beta 1"
+Name "Replay150 Studio 2.3 beta 1"
 OutFile "Replay150-Setup.exe"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Replay150"
@@ -60,11 +60,11 @@ Section
   File "Convert to MP4.cmd"
   ClearErrors
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\Replay150.lnk" "$INSTDIR\Replay150.exe"
+  CreateShortcut "$SMPROGRAMS\Replay150.lnk" "$INSTDIR\Replay150.exe" "--open"
   StrCmp $upgrading "yes" +2
   WriteRegStr HKCU "${START}" "Replay150" '"$INSTDIR\Replay150.exe"'
   WriteRegStr HKCU "${APP}" "DisplayName" "Replay150 Studio"
-  WriteRegStr HKCU "${APP}" "DisplayVersion" "2.2 beta 1"
+  WriteRegStr HKCU "${APP}" "DisplayVersion" "2.3 beta 1"
   WriteRegStr HKCU "${APP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   Exec '"$INSTDIR\Replay150.exe"'
   IfErrors 0 +2

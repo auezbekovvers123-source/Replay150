@@ -1,3 +1,4 @@
+//go:build windows
 // +build windows
 
 package systray
@@ -111,7 +112,7 @@ type notifyIconData struct {
 	Tip                        [128]uint16
 	State, StateMask           uint32
 	Info                       [256]uint16
-	Timeout           uint32
+	Timeout                    uint32
 	InfoTitle                  [64]uint16
 	InfoFlags                  uint32
 	GuidItem                   windows.GUID
@@ -242,6 +243,7 @@ func (t *winTray) setTooltip(src string) error {
 }
 
 var wt winTray
+var Activate = make(chan struct{}, 1)
 
 // WindowProc callback function that processes messages sent to a window.
 // https://msdn.microsoft.com/en-us/library/windows/desktop/ms633573(v=vs.85).aspx
@@ -277,7 +279,12 @@ func (t *winTray) wndProc(hWnd windows.Handle, message uint32, wParam, lParam ui
 		systrayExit()
 	case t.wmSystrayMessage:
 		switch lParam {
-		case WM_RBUTTONUP, WM_LBUTTONUP:
+		case WM_LBUTTONUP:
+			select {
+			case Activate <- struct{}{}:
+			default:
+			}
+		case WM_RBUTTONUP:
 			t.showMenu()
 		}
 	case t.wmTaskbarCreated: // on explorer.exe restarts
@@ -944,15 +951,21 @@ func showMenuItem(item *MenuItem) {
 }
 
 // Notify requests a non-activating notification on the existing tray icon.
-func Notify(title, body string,silent bool) {
- wt.muNID.Lock()
- defer wt.muNID.Unlock()
- if wt.nid==nil{return}
- n:=*wt.nid
- n.Flags=16
- n.InfoFlags=1
- if silent{n.InfoFlags|=16}
- t,_:=windows.UTF16FromString(title);b,_:=windows.UTF16FromString(body)
- copy(n.InfoTitle[:],t);copy(n.Info[:],b)
- n.modify()
+func Notify(title, body string, silent bool) {
+	wt.muNID.Lock()
+	defer wt.muNID.Unlock()
+	if wt.nid == nil {
+		return
+	}
+	n := *wt.nid
+	n.Flags = 16
+	n.InfoFlags = 1
+	if silent {
+		n.InfoFlags |= 16
+	}
+	t, _ := windows.UTF16FromString(title)
+	b, _ := windows.UTF16FromString(body)
+	copy(n.InfoTitle[:], t)
+	copy(n.Info[:], b)
+	n.modify()
 }

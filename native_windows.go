@@ -1,0 +1,608 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+var gdi = syscall.NewLazyDLL("gdi32.dll")
+
+func win(name string, a ...uintptr) uintptr   { v, _, _ := user.NewProc(name).Call(a...); return v }
+func paint(name string, a ...uintptr) uintptr { v, _, _ := gdi.NewProc(name).Call(a...); return v }
+func send(w, msg, a, b uintptr) uintptr       { return win("SendMessageW", w, msg, a, b) }
+func setText(w uintptr, s string) {
+	user.NewProc("SetWindowTextW").Call(w, uintptr(unsafe.Pointer(wide(s))))
+}
+func getText(w uintptr) string {
+	var a [2048]uint16
+	user.NewProc("GetWindowTextW").Call(w, uintptr(unsafe.Pointer(&a[0])), 2048)
+	return syscall.UTF16ToString(a[:])
+}
+
+type rect struct{ left, top, right, bottom int32 }
+type winClass struct {
+	size, style                                      uint32
+	proc                                             uintptr
+	classExtra, winExtra                             int32
+	instance, icon, cursor, brush, menu, name, small uintptr
+}
+type drawItem struct {
+	kind, id, action, state, itemState uint32
+	window, dc                         uintptr
+	bounds                             rect
+	data                               uintptr
+}
+type desk struct {
+	w, instance, bg, normal, bold, heading, hero uintptr
+	tabs                                         [5][]uintptr
+	tab                                          int
+	controls                                     map[int]uintptr
+	config                                       settings
+	current                                      panelState
+	listings, games                              []string
+	listDir                                      string
+	dirty, loading, busy                         bool
+	in                                           *json.Decoder
+	out                                          *json.Encoder
+	trimDone                                     chan panelState
+	lastCPU                                      uint64
+	lastTime                                     time.Time
+	lastPID                                      int
+}
+
+var windowUI *desk
+
+const (
+	paper      = 0x201b17
+	textColor  = 0xf5f3f1
+	mint       = 0xbcebc2
+	mutedColor = 0xb9afa6
+)
+
+func typeface(height, weight int) uintptr {
+	v, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(-height), 0, 0, 0, uintptr(weight), 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(wide("Segoe UI"))))
+	return v
+}
+func (d *desk) add(tab, id int, class, title string, style uintptr, x, y, w, h int, f uintptr) uintptr {
+	v, _, err := user.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(wide(class))), uintptr(unsafe.Pointer(wide(title))), 0x40000000|style, uintptr(x), uintptr(y), uintptr(w), uintptr(h), d.w, uintptr(id), d.instance, 0)
+	if v == 0 {
+		panic(err)
+	}
+	if f == 0 {
+		f = d.normal
+	}
+	send(v, 0x30, f, 0)
+	if tab < 0 {
+		win("ShowWindow", v, 5)
+	} else {
+		d.tabs[tab] = append(d.tabs[tab], v)
+	}
+	if id != 0 {
+		d.controls[id] = v
+	}
+	return v
+}
+func (d *desk) label(t, id int, s string, x, y, w, h int, f uintptr) {
+	d.add(t, id, "STATIC", s, 0x80, x, y, w, h, f)
+}
+func (d *desk) button(t, id int, s string, x, y, w int) {
+	d.add(t, id, "BUTTON", s, 0x1000b, x, y, w, 37, d.bold)
+}
+func (d *desk) edit(t, id int, s string, x, y, w int) {
+	v := d.add(t, id, "EDIT", s, 0x810080, x, y, w, 28, 0)
+	send(v, 0xd3, 3, 0x60006)
+	send(v, 0xc5, 1024, 0)
+}
+func (d *desk) text(id int, s string) { setText(d.controls[id], s) }
+func (d *desk) dialog(s string, flags uintptr) bool {
+	v, _, _ := user.NewProc("MessageBoxW").Call(d.w, uintptr(unsafe.Pointer(wide(s))), uintptr(unsafe.Pointer(wide("Replay150 Studio"))), flags)
+	return v == 6
+}
+func (d *desk) call(q panelRequest) panelState {
+	var r panelState
+	if d.out.Encode(q) != nil || d.in.Decode(&r) != nil {
+		os.Exit(0)
+	}
+	return r
+}
+func (d *desk) show(n int) {
+	d.tab = n
+	for i, set := range d.tabs {
+		for _, w := range set {
+			mode := uintptr(0)
+			if i == n {
+				mode = 5
+			}
+			win("ShowWindow", w, mode)
+		}
+		win("InvalidateRect", d.controls[10+i], 0, 1)
+	}
+	if n == 2 {
+		d.library()
+	}
+	if n == 3 {
+		d.gameList()
+	}
+	d.refresh()
+}
+func (d *desk) build() {
+	d.controls = map[int]uintptr{}
+	d.normal = typeface(16, 400)
+	d.bold = typeface(16, 600)
+	d.heading = typeface(28, 600)
+	d.hero = typeface(44, 600)
+	d.label(-1, 1, "Replay150", 24, 24, 180, 44, d.heading)
+	for i, title := range []string{"Overview", "Recording", "Clips", "Games", "Updates"} {
+		d.button(-1, 10+i, title, 20, 100+i*48, 160)
+		d.label(i, 0, title, 216, 26, 500, 44, d.heading)
+	}
+	d.label(-1, 2, "STUDIO    "+currentVersion, 22, 528, 176, 40, d.normal)
+	d.label(0, 30, "", 218, 86, 636, 48, d.bold)
+	d.label(0, 31, "", 216, 138, 625, 64, d.hero)
+	d.add(0, 32, "STATIC", "", 0xd, 218, 212, 620, 9, 0)
+	d.label(0, 33, "", 218, 241, 625, 60, 0)
+	d.label(0, 34, "", 218, 318, 625, 48, d.bold)
+	d.label(0, 35, "", 218, 382, 625, 62, 0)
+	d.button(0, 40, "Save replay", 218, 463, 186)
+	d.button(0, 41, "Pause and clear", 416, 463, 210)
+	d.button(0, 42, "Open clips", 638, 463, 200)
+	d.label(0, 36, "", 218, 524, 630, 45, 0)
+	d.fields()
+	d.label(2, 60, "", 218, 82, 630, 42, 0)
+	d.add(2, 61, "LISTBOX", "", 0xa10101, 218, 131, 620, 198, 0)
+	d.button(2, 62, "Play", 218, 337, 150)
+	d.button(2, 63, "Refresh", 382, 337, 150)
+	d.button(2, 64, "Open folder", 546, 337, 170)
+	d.label(2, 0, "Start (seconds)", 218, 401, 170, 24, 0)
+	d.label(2, 0, "End (seconds)", 404, 401, 170, 24, 0)
+	d.edit(2, 65, "0", 218, 431, 162)
+	d.edit(2, 66, "", 404, 431, 162)
+	d.button(2, 67, "Save trimmed copy", 586, 426, 252)
+	d.label(2, 68, "Trims snap to nearby keyframes. The original stays unchanged.", 218, 492, 620, 64, 0)
+	d.label(3, 70, "", 218, 86, 620, 78, 0)
+	d.add(3, 71, "LISTBOX", "", 0xb10101, 218, 174, 620, 257, 0)
+	send(d.controls[71], 0x194, 2000, 0)
+	d.button(3, 72, "Remove game", 218, 452, 190)
+	d.button(3, 73, "Refresh", 424, 452, 150)
+	d.label(3, 0, "Removing a game clears its buffered history. Saved clips stay on disk.", 218, 511, 620, 44, 0)
+	d.label(4, 0, "Replay150 Studio  "+currentVersion, 218, 98, 620, 40, d.heading)
+	d.label(4, 0, "Check GitHub for newer releases. You choose whether to download and restart. Automatic checks only notify you.", 218, 164, 615, 72, 0)
+	d.button(4, 80, "Check for updates", 218, 248, 220)
+	d.button(4, 81, "", 452, 248, 386)
+	d.label(4, 0, "Windows sign-in", 218, 333, 620, 32, d.bold)
+	d.label(4, 0, "Start the recorder in the tray. This window only opens when requested.", 218, 375, 620, 55, 0)
+	d.button(4, 82, "", 218, 443, 300)
+	d.label(4, 83, "", 218, 509, 615, 54, 0)
+}
+func (d *desk) fields() {
+	names := []string{"Resolution", "Frame rate", "Bitrate", "Replay length", "Audio bitrate", "Mouse cursor", "Encoder", "Codec", "Audio source", "Microphone", "Buffer limit", "Save notification", "Save shortcut", "Game shortcut"}
+	for i, n := range names {
+		x, y := 218+i%3*212, 77+i/3*69
+		d.label(1, 0, n, x, y, 202, 22, 0)
+		w := d.add(1, 100+i, "COMBOBOX", "", 0x210003, x, y+23, 200, 290, d.normal)
+		send(w, 0x153, ^uintptr(0), 23)
+		for _, v := range nativeChoices(i) {
+			label := nativeOption(i, v)
+			user.NewProc("SendMessageW").Call(w, 0x143, 0, uintptr(unsafe.Pointer(wide(label))))
+		}
+	}
+	d.label(1, 0, "Clips folder   ·   Leave blank for Videos", 218, 424, 620, 22, 0)
+	d.edit(1, 120, "", 218, 451, 620)
+	d.button(1, 121, "Apply", 218, 498, 116)
+	d.button(1, 122, "Reload", 346, 498, 110)
+	d.label(1, 123, "", 472, 496, 370, 72, 0)
+}
+func (d *desk) load(c settings) {
+	d.loading = true
+	d.config = c
+	for i, p := range nativeFields(&c) {
+		for k, n := range nativeChoices(i) {
+			if n == *p {
+				send(d.controls[100+i], 0x14e, uintptr(k), 0)
+			}
+		}
+	}
+	d.text(120, c.Folder)
+	d.loading = false
+	d.dirty = false
+	d.text(123, "Desktop audio includes calls. Capture changes clear the buffer.")
+}
+func (d *desk) save() {
+	c := d.config
+	for i, p := range nativeFields(&c) {
+		idx := int(send(d.controls[100+i], 0x147, 0, 0))
+		vals := nativeChoices(i)
+		if idx < 0 || idx >= len(vals) {
+			return
+		}
+		*p = vals[idx]
+	}
+	c.Folder = strings.TrimSpace(getText(d.controls[120]))
+	if c.AudioKbps == 0 {
+		c.Mic = 0
+	}
+	if c.recording() != d.config.recording() && d.current.Seconds > 0 && !d.dialog("Apply these settings and clear the current replay buffer?", 0x124) {
+		return
+	}
+	r := d.call(panelRequest{Action: "apply", Base: d.config, Next: c})
+	if r.Error != "" {
+		d.dialog(r.Error, 48)
+		return
+	}
+	d.load(r.Config)
+	d.text(123, "Settings saved.")
+}
+func (d *desk) list(id int, names []string) {
+	w := d.controls[id]
+	send(w, 0x184, 0, 0)
+	for _, s := range names {
+		user.NewProc("SendMessageW").Call(w, 0x180, 0, uintptr(unsafe.Pointer(wide(s))))
+	}
+	if len(names) > 0 {
+		send(w, 0x186, 0, 0)
+	}
+}
+func (d *desk) library() {
+	d.listDir = d.current.Folder
+	files, err := os.ReadDir(d.listDir)
+	d.listings = nil
+	for i := len(files) - 1; i >= 0; i-- {
+		f := files[i]
+		if f.Type().IsRegular() && clipName.MatchString(f.Name()) {
+			d.listings = append(d.listings, f.Name())
+		}
+	}
+	d.list(61, d.listings)
+	if err != nil {
+		d.text(60, "Cannot read the folder. Check Recording settings.")
+		return
+	}
+	d.text(60, fmt.Sprintf("%d clips    ·    %s", len(d.listings), d.listDir))
+}
+func (d *desk) gameList() {
+	d.games = d.current.Games
+	sort.Strings(d.games)
+	d.list(71, d.games)
+}
+func (d *desk) selected(id int, items []string) string {
+	i := int(send(d.controls[id], 0x188, 0, 0))
+	if i < 0 || i >= len(items) {
+		return ""
+	}
+	return items[i]
+}
+func (d *desk) open(path string) {
+	r, _, _ := syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW").Call(d.w, 0, uintptr(unsafe.Pointer(wide(path))), 0, 0, 1)
+	if r <= 32 {
+		d.dialog("Windows could not open this file or folder.", 48)
+	}
+}
+
+func (d *desk) usage() string {
+	var total, cpu uint64
+	for _, id := range []int{d.current.PID, d.current.CapturePID} {
+		if id == 0 {
+			continue
+		}
+		h, err := syscall.OpenProcess(0x1010, false, uint32(id))
+		if err != nil {
+			continue
+		}
+		var creation, exit, k, u uint64
+		v, _, _ := kernel.NewProc("GetProcessTimes").Call(uintptr(h), uintptr(unsafe.Pointer(&creation)), uintptr(unsafe.Pointer(&exit)), uintptr(unsafe.Pointer(&k)), uintptr(unsafe.Pointer(&u)))
+		if v != 0 {
+			cpu += k + u
+		}
+		var mem [10]uint64
+		mem[0] = 80
+		kernel.NewProc("K32GetProcessMemoryInfo").Call(uintptr(h), uintptr(unsafe.Pointer(&mem[0])), 80)
+		total += mem[2]
+		syscall.CloseHandle(h)
+	}
+	load := "–"
+	now := time.Now()
+	if d.lastPID == d.current.CapturePID && !d.lastTime.IsZero() && cpu >= d.lastCPU {
+		dt := now.Sub(d.lastTime).Seconds()
+		if dt > 0.25 {
+			load = fmt.Sprintf("%.1f%%", float64(cpu-d.lastCPU)/1e5/dt/float64(runtime.NumCPU()))
+		}
+	}
+	d.lastTime, d.lastCPU, d.lastPID = now, cpu, d.current.CapturePID
+	return fmt.Sprintf("Recorder    %s CPU     ·     %.0f MB RAM     ·     %d saves pending", load, float64(total)/1e6, d.current.Pending)
+}
+func (d *desk) refresh() {
+	s := d.current
+	c := s.Config
+	switch d.tab {
+	case 0:
+		label := s.Status
+		if label == "" {
+			label = "Starting recorder..."
+		}
+		d.text(30, label)
+		d.text(31, fmt.Sprintf("%d:%02d   /   %d:%02d", s.Seconds/60, s.Seconds%60, c.Seconds/60, c.Seconds%60))
+		win("InvalidateRect", d.controls[32], 0, 1)
+		d.text(33, fmt.Sprintf("%s   ·   %s   ·   %d FPS   ·   %d Mbps\r\n%.1f MB buffered   ·   %s", s.Encoder, optionName(0, c.Height), c.FPS, c.Mbps, float64(s.Bytes)/1e6, nativeOption(7, c.Codec)))
+		d.text(34, d.usage())
+		d.text(35, s.Last)
+		d.text(40, fmt.Sprintf("Save    Alt + F%d", c.SaveKey))
+		if s.Paused {
+			d.text(41, "Resume capture")
+		} else {
+			d.text(41, "Pause and clear")
+		}
+		d.text(36, fmt.Sprintf("Press Ctrl + Alt + F%d in a game to register or remove it.", c.GameKey))
+	case 1:
+		if d.dirty && d.config != c {
+			d.text(123, "Settings changed elsewhere. Reload before applying.")
+		}
+	case 3:
+		d.text(70, fmt.Sprintf("Focus a game and press Ctrl + Alt + F%d to remember it. Press the shortcut again to remove it.\r\n%d remembered games", c.GameKey, len(s.Games)))
+	case 4:
+		if c.Updates {
+			d.text(81, "Turn off automatic checks")
+		} else {
+			d.text(81, "Enable automatic checks")
+		}
+		if s.Startup {
+			d.text(82, "Disable start at sign-in")
+		} else {
+			d.text(82, "Enable start at sign-in")
+		}
+	}
+}
+func (d *desk) sync(q panelRequest) {
+	if d.busy {
+		return
+	}
+	prev := d.current
+	r := d.call(q)
+	d.current = r
+	if r.Error != "" {
+		d.dialog(r.Error, 48)
+	}
+	if !d.dirty && r.Config != d.config {
+		d.load(r.Config)
+	}
+	if d.tab == 3 && strings.Join(prev.Games, "|") != strings.Join(r.Games, "|") {
+		d.gameList()
+	}
+	if d.tab == 2 && (prev.Last != r.Last || prev.Folder != r.Folder) {
+		d.library()
+	}
+	d.refresh()
+}
+func (d *desk) action(id, code int) {
+	if d.loading || d.busy {
+		return
+	}
+	if (id >= 100 && id < 114 && code == 1) || (id == 120 && code == 0x300) {
+		d.dirty = true
+		d.text(123, "Unsaved changes. Apply to update the recorder.")
+		return
+	}
+	if id == 61 && code == 2 {
+		id = 62
+		code = 0
+	}
+	if code != 0 {
+		return
+	}
+	switch id {
+	case 10, 11, 12, 13, 14:
+		d.show(id - 10)
+	case 40:
+		d.sync(panelRequest{Action: "save"})
+	case 41:
+		if d.current.Paused || d.dialog("Pause capture and clear the current buffer?", 0x124) {
+			d.sync(panelRequest{Action: "pause"})
+		}
+	case 42, 64:
+		d.open(d.current.Folder)
+	case 62:
+		path, err := panelClip(d.listDir, d.selected(61, d.listings))
+		if err != nil {
+			d.dialog(err.Error(), 48)
+			return
+		}
+		d.open(path)
+	case 63:
+		d.library()
+	case 67:
+		name := d.selected(61, d.listings)
+		start, a := strconv.ParseFloat(strings.TrimSpace(getText(d.controls[65])), 64)
+		end, b := strconv.ParseFloat(strings.TrimSpace(getText(d.controls[66])), 64)
+		if a != nil || b != nil || name == "" {
+			d.dialog("Select a clip and enter both times in seconds.", 48)
+			return
+		}
+		q := panelRequest{Action: "trim", Base: settings{Folder: d.current.Config.Folder}, Name: name, Start: start, End: end}
+		d.busy = true
+		d.text(68, "Saving trimmed copy...")
+		win("EnableWindow", d.controls[67], 0)
+		go func() { d.trimDone <- d.call(q) }()
+	case 72:
+		path := d.selected(71, d.games)
+		if path != "" && d.dialog("Remove "+filepath.Base(path)+" and clear its buffered replay?", 0x124) {
+			d.sync(panelRequest{Action: "remove", Name: path})
+			d.gameList()
+		}
+	case 73:
+		d.sync(panelRequest{})
+		d.gameList()
+	case 80:
+		d.text(83, "Check the Replay150 update dialog for the result.")
+		d.sync(panelRequest{Action: "update"})
+	case 81:
+		if d.dirty {
+			d.dialog("Apply or reload your Recording changes first.", 48)
+			return
+		}
+		c := d.current.Config
+		c.Updates = !c.Updates
+		d.sync(panelRequest{Action: "apply", Base: d.current.Config, Next: c})
+	case 82:
+		d.sync(panelRequest{Action: "startup"})
+	case 121:
+		d.save()
+		d.sync(panelRequest{})
+	case 122:
+		d.load(d.current.Config)
+	}
+}
+func fillArea(dc uintptr, r rect, color uintptr) {
+	brush := paint("CreateSolidBrush", color)
+	user.NewProc("FillRect").Call(dc, uintptr(unsafe.Pointer(&r)), brush)
+	paint("DeleteObject", brush)
+}
+func (d *desk) draw(item *drawItem) {
+	id := int(item.id)
+	r := item.bounds
+	dc := item.dc
+	if id == 32 {
+		fillArea(dc, r, 0x453c34)
+		if d.current.Config.Seconds > 0 {
+			r.right = r.right * int32(d.current.Seconds) / int32(d.current.Config.Seconds)
+			fillArea(dc, r, mint)
+		}
+		return
+	}
+	bg, fg := uintptr(0x39312a), uintptr(textColor)
+	if id >= 10 && id < 15 {
+		bg = paper
+		fg = mutedColor
+	}
+	if id == d.tab+10 || id == 40 || id == 121 || id == 67 {
+		bg = mint
+		fg = paper
+	}
+	if item.itemState&1 != 0 {
+		bg = 0x635344
+		fg = textColor
+	}
+	fillArea(dc, r, bg)
+	old := paint("SelectObject", dc, d.bold)
+	paint("SetTextColor", dc, fg)
+	paint("SetBkMode", dc, 1)
+	title := getText(item.window)
+	user.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(wide(title))), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x825)
+	paint("SelectObject", dc, old)
+	if item.itemState&16 != 0 {
+		user.NewProc("DrawFocusRect").Call(dc, uintptr(unsafe.Pointer(&r)))
+	}
+}
+func studioProc(w, msg, a, b uintptr) uintptr {
+	d := windowUI
+	switch msg {
+	case 0x138:
+		paint("SetBkColor", a, paper)
+		paint("SetTextColor", a, textColor)
+		if b == d.controls[2] || b == d.controls[36] {
+			paint("SetTextColor", a, mutedColor)
+		}
+		if b == d.controls[31] || b == d.controls[1] {
+			paint("SetTextColor", a, mint)
+		}
+		return d.bg
+	case 0x2b:
+		if b != 0 {
+			d.draw((*drawItem)(unsafe.Pointer(b)))
+			return 1
+		}
+	case 0x111:
+		if a&0xffff == 2 {
+			win("PostMessageW", w, 16, 0, 0)
+			return 0
+		}
+		d.action(int(a&0xffff), int(a>>16))
+		return 0
+	case 0x113:
+		if d.busy {
+			select {
+			case r := <-d.trimDone:
+				d.busy = false
+				win("EnableWindow", d.controls[67], 1)
+				if r.Error != "" {
+					d.text(68, r.Error)
+				} else {
+					d.text(68, "Trimmed copy saved.")
+					d.library()
+				}
+			default:
+			}
+		} else if win("IsIconic", w) == 0 {
+			d.sync(panelRequest{})
+		}
+		return 0
+	case 16:
+		if d.dirty && !d.dialog("Discard unapplied changes and close Studio?", 0x124) {
+			return 0
+		}
+		win("DestroyWindow", w)
+		return 0
+	case 2:
+		win("PostQuitMessage", 0)
+		return 0
+	}
+	return win("DefWindowProcW", w, msg, a, b)
+}
+func nativeStudio() {
+	runtime.LockOSThread()
+	defer func() {
+		if e := recover(); e != nil {
+			ask(fmt.Sprint(e), 16)
+		}
+	}()
+	d := &desk{in: json.NewDecoder(os.Stdin), out: json.NewEncoder(os.Stdout), trimDone: make(chan panelState, 1)}
+	windowUI = d
+	d.current = d.call(panelRequest{})
+	d.instance, _, _ = kernel.NewProc("GetModuleHandleW").Call(0)
+	d.bg = paint("CreateSolidBrush", paper)
+	name := wide(panelClass)
+	wc := winClass{instance: d.instance, proc: syscall.NewCallback(studioProc), cursor: win("LoadCursorW", 0, 32512), brush: d.bg, name: uintptr(unsafe.Pointer(name))}
+	wc.size = uint32(unsafe.Sizeof(wc))
+	if v, _, e := user.NewProc("RegisterClassExW").Call(uintptr(unsafe.Pointer(&wc))); v == 0 {
+		panic(e)
+	}
+	x := (int(win("GetSystemMetrics", 0)) - 888) / 2
+	y := (int(win("GetSystemMetrics", 1)) - 620) / 2
+	if x < 0 {
+		x = 0
+	}
+	if y < 0 {
+		y = 0
+	}
+	w, _, err := user.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide("Replay150 Studio"))), 0x02ca0000, uintptr(x), uintptr(y), 888, 620, 0, 0, d.instance, 0)
+	runtime.KeepAlive(name)
+	if w == 0 {
+		panic(err)
+	}
+	d.w = w
+	d.build()
+	d.load(d.current.Config)
+	d.show(0)
+	win("SetTimer", w, 1, 1000, 0)
+	win("ShowWindow", w, 5)
+	win("SetForegroundWindow", w)
+	win("UpdateWindow", w)
+	var m [8]uintptr
+	for {
+		v, _, _ := user.NewProc("GetMessageW").Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		if int32(v) <= 0 {
+			return
+		}
+		if hit, _, _ := user.NewProc("IsDialogMessageW").Call(w, uintptr(unsafe.Pointer(&m))); hit == 0 {
+			user.NewProc("TranslateMessage").Call(uintptr(unsafe.Pointer(&m)))
+			user.NewProc("DispatchMessageW").Call(uintptr(unsafe.Pointer(&m)))
+		}
+	}
+}

@@ -1,9 +1,9 @@
-Replay150 Studio 2.2 beta 1 | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
+Replay150 Studio 2.3 beta 1 | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
 
 Quit any previous Replay150 from its tray icon before updating.
 Run Replay150-Setup.exe and confirm installation once. Free Alt+F10 if
 NVIDIA Instant Replay uses it. No OBS or admin account required.
-This beta is unsigned. Source is available on GitHub.
+This beta is unsigned.
 The installer writes to %LOCALAPPDATA%\Replay150 and registers Replay150
 under your Windows account's Run key.
 
@@ -40,13 +40,25 @@ frame. These checks cannot guarantee continuous picture or audible sound.
 The app fills short missing audio intervals with silence. An audio stall
 over two seconds restarts capture. Try a test clip after any driver change.
 
-Studio
-Right-click the tray icon and select Open Replay150 Studio. The dark
-settings and Clips pages run locally in your default browser. Close the
-tab when done. The local server expires after a few minutes without
-requests. Reopen Studio from the tray if a bookmarked URL stops working.
-Avoid sharing the URL. Capture changes start a fresh buffer.
+Desktop Studio
+Left-click the tray icon or launch Replay150 from the Start menu.
+Closing Studio releases the window process. The tray app keeps running.
+The recorder still follows the foreground game rule. Switching to Studio
+pauses capture and keeps the previous game buffer for up to 30 seconds.
+Overview shows saved history, recorder CPU and memory, and recent saves.
+Recording sets capture quality, sound, keyboard shortcuts and clip location.
+Apply commits changes and Reload discards unapplied edits.
+Clips opens a replay in the default Windows player. Enter start and end
+times in seconds to save a trimmed copy. Games lists registered paths.
+Use the in-game shortcut to add a game or remove it from Games.
+Updates manages automatic checks and start at sign-in.
+Desktop and microphone audio use a shared clock with a 50 ms reserve
+and independent queues to absorb short delays from the encoder.
 
+Optional browser view
+Right-click the tray icon and select Browser view. This starts a local
+server that expires after a few minutes without requests. Avoid sharing
+its URL. Reopen Browser view if the address expires.
 Capture groups video settings with a replay length slider. Use Audio for
 recording sources, Controls for hotkeys, Storage for the save folder and
 Clips for playback and trimming. Discard reverts unsaved changes.

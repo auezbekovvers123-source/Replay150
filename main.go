@@ -64,9 +64,13 @@ func requestSave() {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--native-studio" {
+		nativeStudio()
+		return
+	}
 	_, _, e := kernel.NewProc("CreateMutexW").Call(0, 0, uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("Local\\Replay150Solo"))))
 	if e == syscall.Errno(183) {
-		ask("Replay150 is already running in the tray.", 64)
+		wakePanel()
 		return
 	}
 	exe, err := os.Executable()
@@ -176,14 +180,20 @@ func begin(hwnd uintptr, cfg settings, game string, history *ring) *session {
 	return s
 }
 func ready() {
+	listenPanel()
+	var window panelHost
+	defer window.close()
 	systray.SetIcon(idle)
 	state := systray.AddMenuItem("Starting capture...", "")
 	state.Disable()
 	last := systray.AddMenuItem("No save requested", "")
 	last.Disable()
+	lastText := "No save requested"
+	setLast := func(text string) { lastText = text; last.SetTitle(text) }
 	var lastGame, lastProblem string
 	var started time.Time
-	openStudio := systray.AddMenuItem("Open Replay150 Studio", "")
+	native := systray.AddMenuItem("Open Replay150 Studio", "")
+	openStudio := systray.AddMenuItem("Browser view", "")
 	save := systray.AddMenuItem("Save replay     Alt+F10", "")
 	folder := systray.AddMenuItem("Open clips", "")
 	pause := systray.AddMenuItem("Pause and clear buffer", "")
@@ -246,11 +256,11 @@ func ready() {
 			save.SetTitle(fmt.Sprintf("Saving %d clips...", pending))
 		}
 		if res.err != nil {
-			last.SetTitle("Save failed")
+			setLast("Save failed")
 			go ask(res.err.Error(), 16)
 			return
 		}
-		last.SetTitle(fmt.Sprintf("Saved %s in %.1fs", res.name, res.elapsed.Seconds()))
+		setLast(fmt.Sprintf("Saved %s in %.1fs", res.name, res.elapsed.Seconds()))
 		if cfg.Notice != 0 {
 			systray.Notify("Replay saved", res.name, cfg.Notice == 2)
 		}
@@ -297,6 +307,32 @@ func ready() {
 		lastProblem = ""
 		return nil
 	}
+	togglePause := func() {
+		paused = !paused
+		if paused {
+			lastProblem = ""
+			stop()
+			target = 0
+			failed = 0
+			recent = nil
+			pause.SetTitle("Resume capture")
+
+		} else {
+			pause.SetTitle("Pause and clear buffer")
+		}
+	}
+	changeStartup := func() error {
+		if startup(!auto) != nil {
+			return fmt.Errorf("Windows could not change startup.")
+		}
+		auto = !auto
+		if auto {
+			toggle.Check()
+		} else {
+			toggle.Uncheck()
+		}
+		return nil
+	}
 	for {
 		select {
 		case <-updateItem.ClickedCh:
@@ -313,6 +349,7 @@ func ready() {
 			for pending > 0 {
 				finish(<-result)
 			}
+			window.close()
 			if err := exec.Command(path, "/UPDATE").Start(); err != nil {
 				<-trimBusy
 				os.Remove(path)
@@ -325,6 +362,78 @@ func ready() {
 			if cfg.Updates {
 				go checkUpdates(false, updateItem, updateReady)
 			}
+		case <-native.ClickedCh:
+			signalPanel()
+		case <-showPanel:
+			if err := window.open(); err != nil {
+				go ask(err.Error(), 16)
+			}
+		case q := <-desktopRequests:
+			var problem error
+			switch q.Action {
+			case "apply":
+				problem = q.apply(cfg, setConfig)
+			case "save":
+				requestSave()
+			case "update":
+				go checkUpdates(true, updateItem, updateReady)
+			case "pause":
+				togglePause()
+			case "startup":
+				problem = changeStartup()
+			case "remove":
+				if games[q.Name] {
+					delete(games, q.Name)
+					data, _ := json.Marshal(games)
+					if problem = os.WriteFile(gamesFile+".tmp", data, 0600); problem == nil {
+						problem = os.Rename(gamesFile+".tmp", gamesFile)
+					}
+					if problem != nil {
+						games[q.Name] = true
+					} else {
+						if recent != nil && recent.game == q.Name {
+							recent = nil
+						}
+						if s != nil && s.game == q.Name {
+							stop()
+							target = 0
+						}
+					}
+				}
+			case "trim":
+				if q.Base.Folder != cfg.Folder {
+					problem = fmt.Errorf("Folder changed. Refresh the gallery.")
+				} else {
+					go func(q panelRequest, dir string) {
+						var result panelState
+						if err := q.trim(dir); err != nil {
+							result.Error = err.Error()
+						}
+						q.reply <- result
+					}(q, clipFolder(cfg))
+					continue
+				}
+			}
+			result := panelState{Config: cfg, Status: previous, Last: lastText, Game: lastGame, Encoder: encoderNames[encoders[index]], Pending: pending, Startup: auto, Paused: paused, Folder: clipFolder(cfg), PID: os.Getpid()}
+			if problem != nil {
+				result.Error = problem.Error()
+			}
+			for name, enabled := range games {
+				if enabled {
+					result.Games = append(result.Games, name)
+				}
+			}
+			a := s
+			if a == nil {
+				a = recent
+			}
+			if a != nil {
+				result.Seconds, result.Bytes, _, _ = a.stats()
+			}
+			if s != nil && s.c.Process != nil {
+				result.CapturePID = s.c.Process.Pid
+			}
+			q.reply <- result
 		case <-openStudio.ClickedCh:
 			if panel == "" || time.Since(opened) > 2*time.Minute {
 				url, err := studio()
@@ -544,28 +653,10 @@ func ready() {
 			failed = 0
 
 		case <-pause.ClickedCh:
-			paused = !paused
-			if paused {
-				lastProblem = ""
-				stop()
-				target = 0
-				failed = 0
-				recent = nil
-				pause.SetTitle("Resume capture")
-
-			} else {
-				pause.SetTitle("Pause and clear buffer")
-			}
+			togglePause()
 		case <-toggle.ClickedCh:
-			if startup(!auto) != nil {
-				ask("Windows could not change startup.", 16)
-				continue
-			}
-			auto = !auto
-			if auto {
-				toggle.Check()
-			} else {
-				toggle.Uncheck()
+			if e := changeStartup(); e != nil {
+				go ask(e.Error(), 16)
 			}
 		case <-folder.ClickedCh:
 			exec.Command(join(os.Getenv("SystemRoot"), "explorer.exe"), clipFolder(cfg)).Start()
@@ -580,12 +671,12 @@ func ready() {
 			}
 			if pending >= 3 {
 				systray.Notify("Replay queue full", "Three saves in progress. Try again shortly.", false)
-				last.SetTitle("Save skipped | queue full")
+				setLast("Save skipped | queue full")
 				continue
 			}
 			if a == nil {
 				msg := "No replay available. " + previous
-				last.SetTitle("Save failed | " + previous)
+				setLast("Save failed | " + previous)
 				go ask(msg+"\n\nKeep the game focused for 15 seconds. For Valorant try Windowed Fullscreen. Check capture.log in the app folder if this continues.", 48)
 				continue
 			}

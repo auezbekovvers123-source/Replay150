@@ -7,28 +7,6 @@ import (
 
 type edit func(*settings)
 
-func optionName(i, n int) string {
-	switch i {
-	case 0:
-		if n == 0 {
-			return "Source"
-		}
-	case 3:
-		return fmt.Sprintf("%d:%02d", n/60, n%60)
-	case 4:
-		if n == 0 {
-			return "Off"
-		}
-	case 6:
-		return encoderNames[n]
-	case 5:
-		if n == 0 {
-			return "Hidden"
-		}
-		return "Visible"
-	}
-	return fmt.Sprintf([]string{"%dp", "%d FPS", "%d Mbps", "", "%d kbps"}[i], n)
-}
 func settingsMenu(cfg settings) (chan edit, func(settings)) {
 	root := systray.AddMenuItem("Settings", "")
 	events := make(chan edit, 8)

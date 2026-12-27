@@ -6,7 +6,7 @@ The Windows x64 build was cross-compiled on Linux. No Windows hardware measureme
 
 Use Go, FFmpeg and ffprobe on Linux. Run from the source directory.
 
-    go test -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_test.go bench_stats.go bench_stats_test.go
+    go test -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_test.go bench_stats.go bench_stats_test.go desktop.go desktop_test.go
 
 Tests cover settings, encoder argument generation, audio clock catch-up, silent 60 FPS MP4, stale settings, header-only input, three queued saves, and 7,200 accelerated segment insertions. Synthetic clips use software encoding for testing. The shipping recording path remains hardware-only.
 
@@ -46,3 +46,11 @@ after relaunch. Repeat with startup enabled and with an active trim.
 - Stop the recorder process while the game is focused. Check recovery and continuity. Verify still menus warn without interrupting capture.
 - Run build-benchmark.cmd from the repository root. Compare Quick and Full results separately. Check resource readings against Task Manager. GPU utilization is the mean of the busiest sampled engine across all adapters. VRAM is the sum of dedicated usage. Both are system-wide. Driver and counter availability vary.
 - Full mode captures desktop audio. Run it in a quiet environment and avoid private calls. Check that each 150-second export contains audio. The tool checks that the track decodes but cannot establish whether the desktop was silent.
+
+## Native Studio 2.3
+
+- Launch Replay150 from Start, then click the tray icon twice. Expect a single Studio window. Right-click still opens the tray menu.
+- Close Studio and check Task Manager. The window process should exit while the tray recorder remains. Sign out and back in to check background-only startup.
+- Open Recording, make an edit, then change another setting from the tray. Applying the stale form should fail until Reload.
+- Check keyboard navigation, a saved clip in the default player, a trimmed copy, removing a remembered game and startup preferences. Test at different display scales.
+- Use a continuous test tone and a separate microphone track. Check both tracks for gaps while saving clips, under load and after reconnecting an audio device.
