@@ -21,9 +21,17 @@ jobs:
       - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -mod=vendor -buildvcs=false -ldflags="-H windowsgui -s -w" -o Replay150.exe .
       - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags benchmark -buildvcs=false -ldflags="-H windowsgui -s -w" -o Replay150-Benchmark.exe bench_counters_windows.go gpu_windows.go audio.go process_windows.go clock.go bench_dx_windows.go bench_stats.go bench_windows.go settings.go ring.go jobs.go
       - run: test -s Replay150.exe && test -s Replay150-Benchmark.exe
+      - name: Retrieve pinned media package
+        uses: actions/checkout@v4
+        with:
+          ref: 1afb7f9c73daefd48c6f973a474010899214f9ec
+          path: pinned-media
+          persist-credentials: false
+          sparse-checkout: Replay150-Setup.exe
+          sparse-checkout-cone-mode: false
       - name: Package development installer with verified FFmpeg
         run: |
-          curl --fail --location --retry 3 -o "$RUNNER_TEMP/previous.exe" https://raw.githubusercontent.com/auezbekovvers123-source/Replay150/1afb7f9c73daefd48c6f973a474010899214f9ec/Replay150-Setup.exe
+          cp pinned-media/Replay150-Setup.exe "$RUNNER_TEMP/previous.exe"
           echo "3b65e77b41b88a3e7122036168f328dfa844aca77fc4c58bcf00b2d16619082d  $RUNNER_TEMP/previous.exe" | sha256sum -c -
           7z e "$RUNNER_TEMP/previous.exe" -o"$RUNNER_TEMP/media" ffmpeg.exe
           echo "ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07  $RUNNER_TEMP/media/ffmpeg.exe" | sha256sum -c -
