@@ -21,9 +21,20 @@ type ring struct {
 	last                time.Time
 	size                int
 	readers             int
+	reusable            bool
 	retired             []byte // One evicted buffer kept until the last snapshot finishes.
 	completed           int64
 	seconds, chunkBytes int
+}
+
+func (r *ring) releaseReader() {
+	r.Lock()
+	r.readers--
+	if r.readers == 0 && r.retired != nil {
+		// No future snapshot can reference a chunk already evicted.
+		r.reusable = true
+	}
+	r.Unlock()
 }
 
 func (r *ring) read(src io.Reader) error {
@@ -39,7 +50,7 @@ func (r *ring) read(src io.Reader) error {
 	r.Lock()
 	if r.readers == 0 && r.retired != nil {
 		g = *bytes.NewBuffer(r.retired[:0])
-		r.retired = nil
+		r.retired, r.reusable = nil, false
 	}
 	r.Unlock()
 	started, video := false, false
@@ -72,6 +83,8 @@ func (r *ring) read(src io.Reader) error {
 				if cap(r.chunks[0]) <= chunkBytes*3/2 {
 					if r.readers == 0 {
 						recycle = r.chunks[0][:0]
+					} else if r.reusable && recycle == nil {
+						recycle, r.retired, r.reusable = r.retired, r.chunks[0][:0], false
 					} else if r.retired == nil {
 						r.retired = r.chunks[0][:0]
 					}
@@ -79,8 +92,8 @@ func (r *ring) read(src io.Reader) error {
 				r.chunks[0] = nil
 				r.chunks = r.chunks[1:]
 			}
-			if recycle == nil && r.readers == 0 && r.retired != nil {
-				recycle, r.retired = r.retired, nil
+			if recycle == nil && r.reusable {
+				recycle, r.retired, r.reusable = r.retired, nil, false
 			}
 			r.Unlock()
 			g = *bytes.NewBuffer(recycle)
@@ -121,7 +134,7 @@ func (r *ring) snapshot(path string, command func(...string) *exec.Cmd) func() e
 	a := append([][]byte(nil), r.chunks...)
 	r.Unlock()
 	return func() error {
-		defer func() { r.Lock(); r.readers--; r.Unlock() }()
+		defer r.releaseReader()
 		if len(a) == 0 {
 			return errors.New("Replay is still starting.")
 		}
@@ -216,7 +229,7 @@ func (r *ring) sample(command func(...string) *exec.Cmd) error {
 	r.readers++
 	b := r.chunks[len(r.chunks)-1]
 	r.Unlock()
-	defer func() { r.Lock(); r.readers--; r.Unlock() }()
+	defer r.releaseReader()
 	cmd := command("-nostdin", "-v", "error", "-threads", "1", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=16:16", "-pix_fmt", "gray", "-c:v", "rawvideo", "-threads", "1", "-f", "rawvideo", "pipe:1")
 	cmd.Stdin = bytes.NewReader(b)
 	frame, e := cmd.Output()
@@ -240,7 +253,7 @@ func (r *ring) motionCheck(command func(...string) *exec.Cmd) error {
 	}
 	r.readers++
 	b := r.chunks[len(r.chunks)-1]
-	defer func() { r.Lock(); r.readers--; r.Unlock() }()
+	defer r.releaseReader()
 	r.Unlock()
 	c := command("-nostdin", "-v", "error", "-threads", "1", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-vf", "fps=4,scale=64:36", "-frames:v", "4", "-pix_fmt", "gray", "-c:v", "rawvideo", "-threads", "1", "-f", "rawvideo", "pipe:1")
 	c.Stdin = bytes.NewReader(b)

@@ -219,3 +219,21 @@ func TestSaveDuringEviction(t *testing.T) {
 		t.Fatal("released buffer was not reclaimed")
 	}
 }
+
+func TestFastProbeKeepsBothTracks(t *testing.T) {
+	src, err := ff("-v", "error", "-f", "lavfi", "-i", "color=s=160x90:d=3",
+		"-f", "lavfi", "-i", "sine=duration=3:sample_rate=48000",
+		"-map", "0:v", "-map", "1:a", "-map", "1:a", "-c:v", "libx264", "-threads", "1",
+		"-c:a", "aac", "-f", "mpegts", "pipe:1").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "dual.mp4")
+	if err := writeMP4(path, bytes.NewReader(src), ff); err != nil {
+		t.Fatal(err)
+	}
+	tracks, err := exec.Command("ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_name", "-of", "csv=p=0", path).Output()
+	if err != nil || strings.Count(string(tracks), "aac") != 2 {
+		t.Fatal(string(tracks), err)
+	}
+}
