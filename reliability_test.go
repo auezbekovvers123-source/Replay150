@@ -115,18 +115,12 @@ func TestSampleAndAudio(t *testing.T) {
 		t.Fatal(e)
 	}
 	var sent int64
-	silence := make([]byte, 19200)
-	var out bytes.Buffer
 	for _, ms := range []time.Duration{10, 20, 250, 251, 500, 1000} {
-		if _, e := writePCM(&out, nil, silence, ms*time.Millisecond, &sent); e != nil {
-			t.Fatal(e)
-		}
+		sent += dueBlocks(audioReserve+ms*time.Millisecond, sent)
 	}
-	if sent != 48000 || out.Len() != 192000 {
-		t.Fatal(sent, out.Len())
-	}
-	if _, e := writePCM(&out, nil, silence, 4*time.Second, &sent); e == nil {
-		t.Fatal("sleep not detected")
+	if sent != 100 { t.Fatal(sent) }
+	for i,want := range []int{2,4,8,16,20,20,20} {
+		if captureDelay(i+1)!=time.Duration(want)*time.Second { t.Fatal(i) }
 	}
 }
 

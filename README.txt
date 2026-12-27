@@ -1,4 +1,4 @@
-Replay150 Studio 2.3 beta 1 | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
+Replay150 Studio 0.2.4 Preview | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
 
 Quit any previous Replay150 from its tray icon before updating.
 Run Replay150-Setup.exe and confirm installation once. Free Alt+F10 if
@@ -52,8 +52,9 @@ Clips opens a replay in the default Windows player. Enter start and end
 times in seconds to save a trimmed copy. Games lists registered paths.
 Use the in-game shortcut to add a game or remove it from Games.
 Updates manages automatic checks and start at sign-in.
-Desktop and microphone audio use a shared clock with a 50 ms reserve
-and independent queues to absorb short delays from the encoder.
+Playback and microphone audio use Windows timestamps and a shared 150 ms
+reserve. A disconnected input retries every two seconds. Its track stays
+silent during reconnection while other tracks continue.
 
 Optional browser view
 Right-click the tray icon and select Browser view. This starts a local
@@ -69,8 +70,8 @@ frame rate and bitrate. Apply settings to save. Alt + F1 through F12 (except F4)
 saves and Ctrl + Alt + F1 through F12 (except F4) registers a game, with one key
 chosen per action. Other apps may reserve keys. Windows settings and
 Do Not Disturb can suppress save notifications. The tray retains the
-latest save status. Capture runs below normal priority and retries up to
-three times after failure. Switch away then back to retry again.
+latest save status. Capture runs below normal priority and retries
+while the registered game stays focused, with increasing delays up to 20 seconds.
 
 Audio and clips
 Desktop audio includes calls and notifications by default. Game only

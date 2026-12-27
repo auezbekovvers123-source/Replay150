@@ -90,39 +90,60 @@ type captureOutput struct{ bytes.Buffer }
 
 func (c *captureOutput) Close() error { return nil }
 func TestLateStereoPackets(t *testing.T) {
-	var raw, expected bytes.Buffer
-	var sent int64
-	var buf []byte
-	silence := make([]byte, 38400)
-	for tick := 1; tick <= 105; tick++ {
-		if tick%4 == 0 && tick <= 100 {
-			for j := 0; j < 4; j++ {
-				packet := bytes.Repeat([]byte{byte(tick + j), 1, 2, 3}, 480)
-				expected.Write(packet)
-				buf = append(buf, packet...)
+	for _, burst := range []int{4, 8, 12, 15} {
+		var track trackClock
+		track.connected(true)
+		var sent int64
+		var out [blockBytes]byte
+		for tick := 1; tick <= 120+int(audioReserve/(10*time.Millisecond)); tick++ {
+			if tick <= 120 && tick%burst == 0 {
+				for i := tick-burst; i < tick; i++ {
+					packet := bytes.Repeat([]byte{byte(i+1), 1, 2, 3}, blockFrames)
+					track.put(int64(i*blockFrames), packet, false)
+				}
+			}
+			if dueBlocks(time.Duration(tick)*10*time.Millisecond, sent) == 1 {
+				track.take(out[:])
+				want := bytes.Repeat([]byte{byte(sent+1), 1, 2, 3}, blockFrames)
+				if !bytes.Equal(out[:],want) { t.Fatalf("burst %d, block %d",burst,sent) }
+				sent++
 			}
 		}
-		var err error
-		buf, err = drainAudio(&raw, buf, silence, time.Duration(tick)*10*time.Millisecond, &sent)
-		if err != nil {
-			t.Fatal(err)
-		}
+		if sent != 120 { t.Fatal(sent) }
 	}
-	if sent != 48000 || !bytes.Equal(raw.Bytes(), expected.Bytes()) {
-		t.Fatal("inserted silence or lost samples", sent)
+}
+
+func TestDeviceRecovery(t *testing.T) {
+	var play, mic trackClock
+	var a,b [blockBytes]byte
+	var both [2*blockBytes]byte
+	play.connected(true)
+	for i:=0;i<250;i++ {
+		connected := i<5 || i>=205
+		if i==0 || i==5 || i==205 { mic.connected(connected) }
+		at:=int64(i*blockFrames)
+		play.put(at,bytes.Repeat([]byte{1,2,3,4},blockFrames),false)
+		if connected { mic.put(at,bytes.Repeat([]byte{5,6,7,8},blockFrames),false) }
+		if !play.take(a[:]) || mic.take(b[:])!=connected { t.Fatal("device state",i) }
+		mixBlock(both[:],a[:],b[:])
+		want:=[]byte{1,2,3,4,0,0,0,0}
+		if connected { copy(want[4:],[]byte{5,6,7,8}) }
+		if !bytes.Equal(both[:],bytes.Repeat(want,blockFrames)){ t.Fatal("track contamination",i) }
 	}
-	mic := bytes.Repeat([]byte{10, 20, 30, 40}, 48000)
-	var joined bytes.Buffer
-	interleaveAudio(&joined, &raw, bytes.NewReader(mic))
-	if joined.Len() != 384000 {
-		t.Fatal(joined.Len())
-	}
-	for i := 0; i < 48000; i++ {
-		if !bytes.Equal(joined.Bytes()[8*i:8*i+4], expected.Bytes()[4*i:4*i+4]) || !bytes.Equal(joined.Bytes()[8*i+4:8*i+8], mic[:4]) {
-			t.Fatal(i)
+}
+
+func TestClockDrift(t *testing.T) {
+	for _,direction:=range []int64{-1,1}{
+		var tr trackClock
+		block:=bytes.Repeat([]byte{1,2,3,4},blockFrames)
+		var out [blockBytes]byte
+		for i:=int64(0);i<2000;i++{
+			tr.put(i*blockFrames+direction*(i/10),block,false)
+			if i>=15 { tr.take(out[:]);if !bytes.Equal(out[:],block){t.Fatal("unexpected gap",direction,i)} }
 		}
 	}
 }
+
 func TestBufferedWriter(t *testing.T) {
 	dst := new(captureOutput)
 	q := newPCMQueue(dst)

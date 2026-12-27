@@ -495,7 +495,7 @@ func ready() {
 				recent = nil
 
 			}
-			if failed != 0 && attempts <= 3 && time.Now().After(retry) {
+			if failed != 0 && time.Now().After(retry) {
 				failed = 0
 			}
 			if h != 0 && s == nil && failed != h {
@@ -512,15 +512,15 @@ func ready() {
 			ok := false
 			if s != nil {
 				select {
-				case <-s.muted:
-					s.quiet = true
+				case offline := <-s.muted:
+					s.quiet = offline
 				default:
 				}
 				select {
 				case <-s.done:
 					failed = h
 					attempts++
-					retry = time.Now().Add(time.Duration(2*attempts) * time.Second)
+					retry = time.Now().Add(captureDelay(attempts))
 					lastProblem = "Capture failed | see capture.log"
 					if !s.verified && index+1 < len(encoders) {
 						index++
@@ -586,16 +586,16 @@ func ready() {
 							label = warning
 						}
 						if s.quiet {
-							label = "Audio source unavailable"
+							label = "Audio disconnected | reconnecting"
 						}
 					}
 				}
 			}
 			if failed != 0 {
 				label = encoderNames[encoders[index]] + " failed | see capture.log"
-				if attempts <= 3 {
-					label = fmt.Sprintf("Retrying capture (%d/3)", attempts)
-				}
+				seconds := int(time.Until(retry).Seconds()) + 1
+				if seconds < 1 { seconds = 1 }
+				label = fmt.Sprintf("Capture stopped | retry %d in %ds", attempts, seconds)
 			}
 			if h == 0 && !paused {
 				if lastProblem != "" {

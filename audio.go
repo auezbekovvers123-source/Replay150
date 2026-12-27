@@ -1,19 +1,30 @@
 package main
 
 import (
-	"github.com/go-ole/go-ole"
-	"github.com/moutend/go-wca/pkg/wca"
 	"io"
 	"runtime"
+	"syscall"
 	"time"
 	"unsafe"
+
+	"github.com/go-ole/go-ole"
+	"github.com/moutend/go-wca/pkg/wca"
 )
 
-func audio(dst io.WriteCloser, failed chan bool, hwnd uintptr, mic bool, start time.Time) {
-	w := newPCMQueue(dst)
+// WASAPI reports QPC positions in 100 ns units. Divide before multiplying
+// to avoid integer overflow on machines with long uptimes.
+func qpcNow() int64 {
+	k := syscall.NewLazyDLL("kernel32.dll")
+	var ticks, freq int64
+	k.NewProc("QueryPerformanceFrequency").Call(uintptr(unsafe.Pointer(&freq)))
+	k.NewProc("QueryPerformanceCounter").Call(uintptr(unsafe.Pointer(&ticks)))
+	if freq <= 0 { return 0 }
+	return ticks/freq*10000000 + ticks%freq*10000000/freq
+}
+
+func captureDevice(stop <-chan struct{}, track *trackClock, hwnd uintptr, mic bool, start time.Time, origin int64) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	defer w.Close()
 	ole.CoInitializeEx(0, 0)
 	defer ole.CoUninitialize()
 	var enumerator *wca.IMMDeviceEnumerator
@@ -50,69 +61,91 @@ func audio(dst io.WriteCloser, failed chan bool, hwnd uintptr, mic bool, start t
 			}
 		}
 	}
+	if capture == nil { return }
+	track.connected(true)
+	defer track.connected(false)
+	var silence [38400]byte
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
-	buf := make([]byte, 0, 57600)
-
-	sent := int64(0)
-	var silent [38400]byte
-	warned := false
-	for range tick.C {
-		if capture != nil {
-			for i := 0; i < 16; i++ {
-				var data *byte
-				var n, flags uint32
-				if capture.GetNextPacketSize(&n) != nil {
-					return
-				}
-				if n == 0 {
-					break
-				}
-				if capture.GetBuffer(&data, &n, &flags, nil, nil) != nil {
-					return
-				}
-				if n > 9600 {
-					capture.ReleaseBuffer(n)
-					return
-				}
-				if flags&2 != 0 || data == nil {
-					buf = append(buf, silent[:n*4]...)
-				} else {
-					buf = append(buf, unsafe.Slice(data, n*4)...)
-				}
-				if capture.ReleaseBuffer(n) != nil {
-					return
-				}
-			}
-		}
-		if capture == nil && !warned {
-			failed <- true
-			warned = true
-		}
-		var err error
-		buf, err = drainAudio(w, buf, silent[:], time.Since(start), &sent)
-		if err != nil {
+	for {
+		select {
+		case <-stop:
 			return
+		case <-tick.C:
+		}
+		for i := 0; i < 32; i++ {
+			var data *byte
+			var n, flags uint32
+			var stamp uint64
+			if capture.GetNextPacketSize(&n) != nil { return }
+			if n == 0 { break }
+			if capture.GetBuffer(&data, &n, &flags, nil, &stamp) != nil { return }
+			if n > 9600 {
+				capture.ReleaseBuffer(n)
+				return
+			}
+			now := time.Since(start).Microseconds()*48/1000
+			at := (int64(stamp)-origin)*48/10000
+			if flags&4 != 0 || stamp == 0 || origin == 0 || at > now+480 || at < now-48000 {
+				at = now-int64(n)
+			}
+			pcm := silence[:n*4]
+			if flags&2 == 0 && data != nil { pcm = unsafe.Slice(data, n*4) }
+			track.put(at, pcm, flags&1 != 0)
+			if capture.ReleaseBuffer(n) != nil { return }
 		}
 	}
 }
 
-// Feed two stereo sources to one raw PCM pipe without dropping either track.
-func feedAudio(w io.WriteCloser, failed chan bool, hwnd uintptr, c settings) {
-	start := time.Now()
-	if c.Source == 0 {
-		hwnd = 0
+func keepDevice(stop <-chan struct{}, track *trackClock, hwnd uintptr, mic bool, start time.Time, origin int64) {
+	for {
+		select { case <-stop: return; default: }
+		captureDevice(stop, track, hwnd, mic, start, origin)
+		select {
+		case <-stop:
+			return
+		case <-time.After(2*time.Second):
+		}
 	}
-	if c.Mic == 0 {
-		audio(w, failed, hwnd, false, start)
-		return
-	}
+}
+
+func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings) {
+	if c.Source == 0 { hwnd = 0 }
+	w := newPCMQueue(dst)
 	defer w.Close()
-	a, x := io.Pipe()
-	b, y := io.Pipe()
-	defer a.Close()
-	defer b.Close()
-	go audio(x, failed, hwnd, false, start)
-	go audio(y, failed, 0, true, start)
-	interleaveAudio(w, a, b)
+	stop := make(chan struct{})
+	defer close(stop)
+	origin := qpcNow()
+	start := time.Now()
+	var playback, mic trackClock
+	go keepDevice(stop, &playback, hwnd, false, start, origin)
+	if c.Mic == 1 { go keepDevice(stop, &mic, 0, true, start, origin) }
+	var a, b [blockBytes]byte
+	var both [2*blockBytes]byte
+	var sent int64
+	warned := false
+	tick := time.NewTicker(10*time.Millisecond)
+	defer tick.Stop()
+	for range tick.C {
+		due := dueBlocks(time.Since(start),sent)
+		if due > 100 { return }
+		for ; due > 0; due-- {
+			online := playback.take(a[:])
+			data := a[:]
+			if c.Mic == 1 {
+				online = mic.take(b[:]) && online
+				mixBlock(both[:], a[:], b[:])
+				data = both[:]
+			}
+			if sent >= 100 && warned == online {
+				select {
+				case failed <- !online:
+					warned = !online
+				default:
+				}
+			}
+			if _, err := w.Write(data); err != nil { return }
+			sent++
+		}
+	}
 }

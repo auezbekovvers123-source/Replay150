@@ -16,7 +16,22 @@ jobs:
         with:
           go-version: '1.23.x'
           cache: false
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg nsis p7zip-full
       - run: go test -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_test.go bench_stats.go bench_stats_test.go desktop.go desktop_test.go
       - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -mod=vendor -buildvcs=false -ldflags="-H windowsgui -s -w" -o Replay150.exe .
       - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 set CGO_ENABLED=0
+      - name: Package development installer with verified FFmpeg
+        run: |
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/previous.exe" https://raw.githubusercontent.com/auezbekovvers123-source/Replay150/1afb7f9c73daefd48c6f973a474010899214f9ec/Replay150-Setup.exe
+          echo "3b65e77b41b88a3e7122036168f328dfa844aca77fc4c58bcf00b2d16619082d  $RUNNER_TEMP/previous.exe" | sha256sum -c -
+          7z e "$RUNNER_TEMP/previous.exe" -o"$RUNNER_TEMP/media" ffmpeg.exe
+          echo "ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07  $RUNNER_TEMP/media/ffmpeg.exe" | sha256sum -c -
+          makensis -V2 -DFFMPEG="$RUNNER_TEMP/media/ffmpeg.exe" setup.nsi
+          sha256sum Replay150-Setup.exe > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Replay150-0.2.4-preview
+          path: |
+            Replay150-Setup.exe
+            SHA256SUMS.txt
+          retention-days: 14

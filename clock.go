@@ -1,66 +1,100 @@
 package main
 
 import (
+	"encoding/binary"
 	"errors"
 	"io"
+	"sync"
 	"time"
 )
 
-// Write audio for elapsed wall time, including time spent blocked by FFmpeg.
-// Skipping overdue samples would permanently shift every subsequent packet.
-func writePCM(w io.Writer, buf []byte, silence []byte, elapsed time.Duration, sent *int64) ([]byte, error) {
-	due := elapsed.Nanoseconds()*48/1000000 - *sent
-	if due > 96000 {
-		return buf, errors.New("audio stalled for more than two seconds")
-	}
-	for due > 0 {
-		n := due
-		if n > 4800 {
-			n = 4800
-		}
-		count := int(n) * 4
-		avail := count
-		if avail > len(buf) {
-			avail = len(buf)
-		}
-		if avail > 0 {
-			if _, e := w.Write(buf[:avail]); e != nil {
-				return buf, e
-			}
-			buf = buf[:copy(buf, buf[avail:])]
-		}
-		if avail < count {
-			if _, e := w.Write(silence[:count-avail]); e != nil {
-				return buf, e
-			}
-		}
-		*sent += n
-		due -= n
-	}
-	// Bound accumulated device clock drift without discarding a normal backlog.
-	if len(buf) > 19200 {
-		copy(buf, buf[len(buf)-3840:])
-		buf = buf[:3840]
-	}
-	return buf, nil
+const (
+	audioReserve = 150 * time.Millisecond
+	blockFrames = 480
+	blockBytes = blockFrames * 4
+)
+
+// Each device fills its own time-indexed stereo buffer. The consumer reads
+// both on one clock. A gap stays on the missing track, never in the other.
+type trackClock struct {
+	sync.Mutex
+	data [100 * blockBytes]byte
+	read, next int64
+	anchored, online bool
 }
 
-// Keep late WASAPI packets in their original order. The common clock delays
-// delivery to FFmpeg, not the timestamps of the samples in the output.
-const audioReserve = 50 * time.Millisecond
-
-func drainAudio(w io.Writer, buf, silence []byte, elapsed time.Duration, sent *int64) ([]byte, error) {
-	if elapsed <= audioReserve {
-		return buf, nil
-	}
-	// Deliver complete 10 ms blocks to keep the two stereo pipes aligned.
-	return writePCM(w, buf, silence, (elapsed - audioReserve).Truncate(10*time.Millisecond), sent)
+func (t *trackClock) connected(on bool) {
+	t.Lock()
+	t.online, t.anchored = on, false
+	t.Unlock()
 }
 
-// Allow up to half a second of encoder backpressure without blocking WASAPI.
-// Sustained stalls must trigger capture recovery instead of dropping samples.
+// Correct small clock errors by interpolating at most one frame per
+// packet. A true discontinuity starts a new span at its QPC timestamp.
+func (t *trackClock) put(at int64, pcm []byte, reset bool) {
+	n := len(pcm)/4
+	if n == 0 { return }
+	t.Lock()
+	defer t.Unlock()
+	out := n
+	delta := at - t.next
+	if t.anchored && !reset && delta > -240 && delta < 240 && n >= 64 {
+		at = t.next
+		if delta > 2 { out++ }
+		if delta < -2 { out-- }
+	}
+	end := at + int64(out)
+	if end <= t.read || end > t.read + int64(len(t.data)/4) { return }
+	t.next, t.anchored = end, true
+	start := 0
+	if at < t.read { start = int(t.read-at) }
+	if n == out {
+		i := int((at+int64(start))%int64(len(t.data)/4))*4
+		src := pcm[start*4:]
+		k := copy(t.data[i:], src)
+		copy(t.data[:], src[k:])
+		return
+	}
+	for j := start; j < out; j++ {
+		pos := j*(n-1)
+		a, frac := pos/(out-1), pos%(out-1)
+		b := a+1
+		if b >= n { b = a }
+		dest := int((at+int64(j))%int64(len(t.data)/4))*4
+		for ch := 0; ch < 4; ch += 2 {
+			x := int(int16(binary.LittleEndian.Uint16(pcm[4*a+ch:])))
+			y := int(int16(binary.LittleEndian.Uint16(pcm[4*b+ch:])))
+			binary.LittleEndian.PutUint16(t.data[dest+ch:], uint16(x+(y-x)*frac/(out-1)))
+		}
+	}
+}
+
+func (t *trackClock) take(dst []byte) bool {
+	t.Lock()
+	defer t.Unlock()
+	i := int((t.read/blockFrames)%100)*blockBytes
+	src := t.data[i:i+blockBytes]
+	copy(dst, src)
+	for k := range src { src[k] = 0 }
+	t.read += blockFrames
+	return t.online
+}
+
+func mixBlock(dst, a, b []byte) {
+	for i := 0; i < len(a); i += 4 {
+		copy(dst[2*i:], a[i:i+4])
+		copy(dst[2*i+4:], b[i:i+4])
+	}
+}
+
+func dueBlocks(elapsed time.Duration, sent int64) int64 {
+	if elapsed < audioReserve { return 0 }
+	return int64((elapsed-audioReserve)/(10*time.Millisecond))-sent
+}
+
+// A slow encoder may queue up to 500 ms. It cannot block either device.
 type pcmBlock struct {
-	data [1920]byte
+	data [2*blockBytes]byte
 	n    int
 }
 type pcmQueue struct {
@@ -101,22 +135,9 @@ func (q *pcmQueue) Write(data []byte) (int, error) {
 }
 func (q *pcmQueue) Close() error { close(q.blocks); return nil }
 
-func interleaveAudio(w io.Writer, a, b io.Reader) {
-	var left, right [1920]byte
-	var both [3840]byte
-	for {
-		if _, e := io.ReadFull(a, left[:]); e != nil {
-			return
-		}
-		if _, e := io.ReadFull(b, right[:]); e != nil {
-			return
-		}
-		for i := 0; i < len(left); i += 4 {
-			copy(both[2*i:], left[i:i+4])
-			copy(both[2*i+4:], right[i:i+4])
-		}
-		if _, e := w.Write(both[:]); e != nil {
-			return
-		}
-	}
+
+func captureDelay(attempt int) time.Duration {
+	if attempt < 1 { return 2*time.Second }
+	if attempt >= 5 { return 20*time.Second }
+	return time.Second * (1 << attempt)
 }

@@ -1,17 +1,19 @@
-# Replay150 Studio 2.3 beta 1
+# Replay150 Studio 0.2.4 Preview
 
-**[Download Replay150 Setup · Windows 11 x64](https://raw.githubusercontent.com/auezbekovvers123-source/Replay150/1afb7f9c73daefd48c6f973a474010899214f9ec/Replay150-Setup.exe)** · [Report a bug](https://github.com/auezbekovvers123-source/Replay150/issues/new?template=bug_report.yml) · [Known issues](https://github.com/auezbekovvers123-source/Replay150/issues)
+This branch is under development. Version 0.2.4 follows the older 2.x previews. When a 0.2.4 installer is published, install it manually once over 2.x. The older updater cannot discover a lower version number.
+
+**[Previous 2.3 beta 1 installer · Windows 11 x64](https://raw.githubusercontent.com/auezbekovvers123-source/Replay150/1afb7f9c73daefd48c6f973a474010899214f9ec/Replay150-Setup.exe)** · [Report a bug](https://github.com/auezbekovvers123-source/Replay150/issues/new?template=bug_report.yml) · [Known issues](https://github.com/auezbekovvers123-source/Replay150/issues)
 
 Save the last 2 minutes and 30 seconds of gameplay as an MP4. Replay150 runs in the tray and keeps its rolling buffer in memory. Requires NVIDIA NVENC or AMD Radeon AMF. Recording uses GPU resources and may affect frame rates or battery life.
 
-## New in 2.3
+## Preview changes in 0.2.4
 
 - Left-click the tray icon or launch Replay150 from Start to open the native Windows dashboard. Right-click for quick controls and the optional browser view.
 - Check buffer history, recorder CPU and memory use, adjust recording settings, manage games and check for updates. Open clips in your default player or save trimmed copies.
 - Closing Studio exits the window process. The tray recorder stays active and follows the foreground game rule. Switching away from a game pauses capture and retains history for up to 30 seconds.
-- Desktop and microphone audio share a clock and use separate queues with a 50 ms reserve to reduce dropouts when packets arrive late or the encoder stalls briefly.
+- Timestamped playback and microphone buffers allow 150 ms for late packets. Missing inputs retry independently and output silence until available. The recorder retries failed video capture while the game stays focused, with delays capped at 20 seconds.
 
-**Upgrading from 2.2?** Choose **Check for updates** from the tray or run Setup manually. Save your current replay before restarting. Settings, saved clips and the sign-in preference carry over.
+**Upgrading from 2.2 to 2.3?** Choose **Check for updates** from the tray or run Setup manually. Save your current replay before restarting. Settings, saved clips and the sign-in preference carry over.
 
 ## Capture options
 

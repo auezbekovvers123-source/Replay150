@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const currentVersion = "v2.3.0-beta.1"
+const currentVersion = "v0.2.4"
 const repository = "auezbekovvers123-source/Replay150"
 
 var versionPattern = regexp.MustCompile(`^v(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})(?:-beta\.([1-9][0-9]{0,7}))?$`)
@@ -33,6 +33,11 @@ func version(tag string) [4]int {
 }
 func later(a, b string) bool {
 	x, y := version(a), version(b)
+	// The pre-1.0 reset follows the original Studio 2.1–2.3 previews.
+	// Do not offer those binaries as upgrades to a 0.x build.
+	if y[0] == 0 && x[0] == 2 && x[1] >= 1 && x[1] <= 3 && x[2] == 0 {
+		return false
+	}
 	for i, n := range x {
 		if n != y[i] {
 			return n > y[i]
