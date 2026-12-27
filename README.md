@@ -1,10 +1,18 @@
-# Replay150 Studio 0.2.5 Preview
+# Replay150 Studio 0.2.6 Preview
 
-This branch is under development. Version 0.2.4 follows the older 2.x previews. When a 0.2.5 installer is published, install it manually once over 2.x. The older updater cannot discover a lower version number.
+This branch is under development. Version 0.2.4 follows the older 2.x previews. When a 0.2.6 installer is published, install it manually once over 2.x. The older updater cannot discover a lower version number.
 
 **[Previous 2.3 beta 1 installer · Windows 11 x64](https://raw.githubusercontent.com/auezbekovvers123-source/Replay150/1afb7f9c73daefd48c6f973a474010899214f9ec/Replay150-Setup.exe)** · [Report a bug](https://github.com/auezbekovvers123-source/Replay150/issues/new?template=bug_report.yml) · [Known issues](https://github.com/auezbekovvers123-source/Replay150/issues)
 
 Save the last 2 minutes and 30 seconds of gameplay as an MP4. Replay150 runs in the tray and keeps its rolling buffer in memory. Requires NVIDIA NVENC or AMD Radeon AMF. Recording uses GPU resources and may affect frame rates or battery life.
+
+## Preview changes in 0.2.6
+
+AMD Radeon tries D3D11 conversion to NV12 before direct AMF and CPU compatibility. A matching Auto benchmark can select the measured fallback first. Compatibility remains selectable. Drivers may still transfer textures across GPUs.
+
+Benchmark v6 records failed AMD probes and FFmpeg CPU and busiest engine utilization separately from system load. The quick test has no audio. Check both audio tracks in a real clip with the microphone enabled.
+
+Replay saves use a shorter MPEG-TS probe and still verify the exported MP4. One evicted buffer can be reclaimed after a save. Audio packets with missing timestamps use the preceding device sample position within the timing reserve.
 
 ## Preview changes in 0.2.5
 

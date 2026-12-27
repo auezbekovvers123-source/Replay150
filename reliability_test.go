@@ -200,3 +200,22 @@ func TestFullAudioReplay(t *testing.T) {
 		}
 	}
 }
+
+func TestSaveDuringEviction(t *testing.T) {
+	r := &ring{seconds: 2}
+	synthetic(t, r, 4)
+	first := r.chunks[0]
+	before := append([]byte(nil), first...)
+	save := r.snapshot(filepath.Join(t.TempDir(), "pinned.mp4"), ff)
+	synthetic(t, r, 5)
+	if !bytes.Equal(first, before) || r.retired == nil {
+		t.Fatal("evicted snapshot was modified or discarded")
+	}
+	if err := save(); err != nil {
+		t.Fatal(err)
+	}
+	synthetic(t, r, 2)
+	if r.retired != nil || r.readers != 0 {
+		t.Fatal("released buffer was not reclaimed")
+	}
+}

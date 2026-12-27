@@ -84,7 +84,7 @@ func TestHybridPaths(t *testing.T) {
 		t.Fatal("marginal CPU conversion win", p)
 	}
 	r.AMDCPUConversion[0] = false
-	if p := plan(c, true, true, r); len(p) != 3 || p[0] != radeon || p[1] != 0 || p[2] != compatibility {
+	if p := plan(c, true, true, r); len(p) != 4 || p[0] != radeon || p[1] != 0 || p[2] != directAMF || p[3] != compatibility {
 		t.Fatal("native fallback order", p)
 	}
 	r.AMDCPUConversion[0] = true
@@ -95,9 +95,12 @@ func TestHybridPaths(t *testing.T) {
 		t.Fatal("clear CPU conversion win", p)
 	}
 	for _, height := range []int{0, 720, 1080} {
-		for _, enc := range []int{0, radeon, compatibility} {
+		for _, enc := range []int{0, radeon, directAMF, compatibility} {
 			c.Height, c.Encoder = height, enc
 			args := strings.Join(c.args(42), " ")
+			if strings.Contains(args, "scale_d3d11=format=nv12") != (enc == radeon) || strings.Contains(args, "h264_amf") != (enc != 0) {
+				t.Fatal(args)
+			}
 			if strings.Contains(args, "hwdownload") != (enc == compatibility) || !strings.Contains(args, "gfxcapture=hwnd=42") || !strings.Contains(args, "d3d11va=gpu:") {
 				t.Fatal(args)
 			}

@@ -29,6 +29,19 @@ func (t *trackClock) connected(on bool) {
 	t.Unlock()
 }
 
+// Keep consecutive packets contiguous when Windows marks their clock invalid.
+// Bound extrapolation to the audio reserve so a real gap can resynchronize.
+func (t *trackClock) estimate(now, frames int64, reset bool) int64 {
+	t.Lock()
+	defer t.Unlock()
+	at := now - frames
+	const reserve = int64(audioReserve / time.Millisecond) * 48
+	if !reset && t.anchored && t.next >= t.read && t.next >= at-reserve && t.next <= at+reserve {
+		return t.next
+	}
+	return at
+}
+
 // Correct small clock errors by interpolating at most one frame per
 // packet. A true discontinuity starts a new span at its QPC timestamp.
 func (t *trackClock) put(at int64, pcm []byte, reset bool) {

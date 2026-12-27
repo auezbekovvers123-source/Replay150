@@ -157,3 +157,20 @@ func TestBufferedWriter(t *testing.T) {
 		t.Fatal("incorrect queue output")
 	}
 }
+
+func TestMissingPacketClock(t *testing.T) {
+	var track trackClock
+	var pcm [blockBytes]byte
+	track.put(0, pcm[:], false)
+	for i := int64(1); i <= 8; i++ {
+		at := track.estimate(9*blockFrames, blockFrames, false)
+		if at != i*blockFrames {
+			t.Fatal("overlap or gap", i, at)
+		}
+		track.put(at, pcm[:], false)
+	}
+	if track.estimate(50000, blockFrames, false) != 50000-blockFrames ||
+		track.estimate(5000, blockFrames, true) != 5000-blockFrames {
+		t.Fatal("failed to resynchronize")
+	}
+}

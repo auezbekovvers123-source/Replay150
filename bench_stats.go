@@ -29,6 +29,7 @@ func measure(a []float64) metrics {
 
 type result struct {
 	CapturePath      string
+	EncoderLoad      string
 	Load             string
 	Round            int
 	Mode             string
@@ -45,6 +46,7 @@ type report struct {
 	GPUs             []string
 	Runs             []result
 	Advice           []string
+	Probes           []string
 }
 
 func median(v []float64) float64 { sort.Float64s(v); return v[len(v)/2] }
@@ -81,15 +83,16 @@ func (r *report) recommend() {
 const reportPage = `<!doctype html><meta charset=utf-8><title>Replay150 · Benchmark</title>
 <style>body{background:#101418;color:#edf2f6;font:16px system-ui;max-width:1100px;margin:5vh auto;padding:24px}h1{letter-spacing:-1px}small,th{color:#9cb2bf}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:10px;border-bottom:1px solid #303943}td:nth-child(2){text-align:left}meter{accent-color:#5ef0ce;width:90px}b{color:#68dcca}em{color:#ffb484}</style>
 <small>REPLAY150 &nbsp; / &nbsp; DIRECTX 11 &nbsp; / &nbsp; 1920 × 1080</small>
-<h1>{{.Renderer}}</h1><p>Benchmark v5 · {{if .Full}}150 s with desktop audio{{else}}15 s without audio{{end}}. Paths show requested processing. Drivers may copy frames across GPUs.</p><p>Detected {{range .GPUs}} · {{.}}{{end}}</p>
+<h1>{{.Renderer}}</h1><p>Benchmark v6 · {{if .Full}}150 s with desktop audio{{else}}15 s without audio{{end}}. Paths show requested processing. Drivers may copy frames across GPUs.</p><p>Detected {{range .GPUs}} · {{.}}{{end}}</p>
+{{if .Probes}}<details><summary>Capture fallback diagnostics</summary>{{range .Probes}}<p>{{.}}</p>{{end}}</details>{{end}}
 {{range .Advice}}<p><b>{{.}}</b></p>{{end}}
 <table><tr><th>Run</th><th>Capture</th><th>FPS</th><th>1% low</th><th>0.1% low</th><th>Worst ms</th><th>Loss %</th><th>Save ms</th><th>Save FPS</th><th>CPU / GPU / RAM / VRAM</th></tr>
 {{range .Runs}}<tr><td>{{.Round}}</td><td>{{.Mode}}{{if .CapturePath}}<br><small>{{.CapturePath}}</small>{{end}}</td>{{if .Failure}}<td colspan="8"><em>{{.Failure}}</em></td>{{else}}
 <td><meter min="0" max="150" value="{{printf "%.2f" (remain .LossPct)}}"></meter> {{printf "%.1f" .Main.FPS}}</td>
 <td>{{printf "%.1f" .Main.Low1}}</td><td>{{printf "%.1f" .Main.Low01}}</td><td>{{printf "%.1f" .Main.MaxMS}}</td>
-<td>{{printf "%.2f" .LossPct}}</td>{{if .SaveMS}}<td>{{printf "%.0f" .SaveMS}}</td><td>{{printf "%.1f" .SaveWindow.FPS}}</td>{{else}}<td>—</td><td>{{printf "%.1f" .SaveWindow.FPS}}</td>{{end}}<td>{{.Load}}</td>{{end}}</tr>{{end}}</table>
+<td>{{printf "%.2f" .LossPct}}</td>{{if .SaveMS}}<td>{{printf "%.0f" .SaveMS}}</td><td>{{printf "%.1f" .SaveWindow.FPS}}</td>{{else}}<td>—</td><td>{{printf "%.1f" .SaveWindow.FPS}}</td>{{end}}<td>{{.Load}}{{if .EncoderLoad}}<br><small>FFmpeg {{.EncoderLoad}}</small>{{end}}</td>{{end}}</tr>{{end}}</table>
 <p>Bars show FPS relative to the same round with recording off. Negative loss means a faster run. Lows use the slowest fraction of frame intervals. Small samples make 0.1% lows noisy.</p>
-<small>Windowed Present calls, 6 s warmup. Save FPS covers the following 3 seconds, with no save in the Off run. H.264 at 4, 8 or 12 Mbps. Load shows system CPU, busiest GPU engine, used physical memory and total dedicated GPU memory across adapters. A dash means unavailable. This measures the synthetic scene on this machine. Display sync, other software and heat may affect results.</small>`
+<small>Windowed Present calls, 6 s warmup. Save FPS covers the following 3 seconds, with no save in the Off run. H.264 at 4, 8 or 12 Mbps. Load shows system CPU, busiest GPU engine, used physical memory and total dedicated GPU memory across adapters. FFmpeg shows capture process CPU as a share of total capacity and its busiest GPU engine. A dash means unavailable. This measures the synthetic scene on this machine. Display sync, other software and heat may affect results.</small>`
 
 func (r *report) compare(old report) {
 	if old.Previous == "" {

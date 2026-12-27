@@ -35,7 +35,7 @@ func command(args ...string) *exec.Cmd {
 	return c
 }
 func frames(d time.Duration) []float64 {
-	a := make([]float64, 0, 12000)
+	a := make([]float64, 0, int(d/time.Second)*650)
 	start := time.Now()
 	last := start
 	for last.Sub(start) < d {
@@ -51,7 +51,7 @@ var full bool
 var getPID = ui.NewProc("GetWindowThreadProcessId")
 var modes = []string{"Off", "NVENC 720p30", "AMF 720p30", "NVENC 1080p60", "AMF 1080p60", "NVENC 720p60", "AMF 720p60", "NVENC 1080p30", "AMF 1080p30"}
 
-var cpuConvert [9]bool
+var cpuConvert, direct [9]bool
 
 func run(round, id int, dir string) (v result) {
 	v.Round = round
@@ -64,6 +64,7 @@ func run(round, id int, dir string) (v result) {
 	r := &ring{seconds: 150}
 	var log bytes.Buffer
 	var done chan error
+	var pid int
 	muted := make(chan bool, 2)
 	if id != 0 {
 		cfg := defaults
@@ -73,7 +74,11 @@ func run(round, id int, dir string) (v result) {
 		cfg.Encoder = (id - 1) % 2
 		v.CapturePath = "D3D11 to NVENC"
 		if cfg.Encoder == radeon {
-			v.CapturePath = "D3D11 to AMF"
+			v.CapturePath = "D3D11 NV12 to AMF"
+			if direct[id] {
+				cfg.Encoder = directAMF
+				v.CapturePath = "D3D11 to AMF"
+			}
 		}
 		if cpuConvert[id] {
 			v.CapturePath = "CPU conversion to AMF"
@@ -109,6 +114,7 @@ func run(round, id int, dir string) (v result) {
 		if full {
 			go feedAudio(in, muted, hwnd, cfg)
 		}
+		pid = c.Process.Pid
 		if handle, err := syscall.OpenProcess(0x200, false, uint32(c.Process.Pid)); err == nil {
 			syscall.NewLazyDLL("kernel32.dll").NewProc("SetPriorityClass").Call(uintptr(handle), 0x4000)
 			syscall.CloseHandle(handle)
@@ -143,9 +149,9 @@ func run(round, id int, dir string) (v result) {
 	if full {
 		duration = 150
 	}
-	stopLoad := sampleLoad()
+	stopLoad := sampleLoad(pid)
 	samples := frames(time.Duration(duration) * time.Second)
-	v.Load = stopLoad()
+	v.Load, v.EncoderLoad = stopLoad()
 	buffered, _, after, last := r.stats()
 	v.RecordedSeconds = after - before
 	if id == 0 {
@@ -247,6 +253,12 @@ func main() {
 	for _, id := range []int{1, 2, 3, 4, 5, 6, 7, 8} {
 		v := run(0, id, dir)
 		if v.Failure != "" && id%2 == 0 {
+			rep.Probes = append(rep.Probes, v.Mode+" · "+v.CapturePath+" · "+v.Failure)
+			direct[id] = true
+			v = run(0, id, dir)
+		}
+		if v.Failure != "" && id%2 == 0 {
+			rep.Probes = append(rep.Probes, v.Mode+" · "+v.CapturePath+" · "+v.Failure)
 			cpuConvert[id] = true
 			v = run(0, id, dir)
 		}

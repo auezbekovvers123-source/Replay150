@@ -10,7 +10,7 @@ type localReport struct {
 	GPUs             []string
 	AMDCPUConversion []bool
 	Runs             []struct {
-		Mode, Failure string
+		Mode, Failure, CapturePath string
 		LossPct       float64
 		Main          struct{ FPS, Low1 float64 }
 	}
@@ -32,6 +32,7 @@ func (r localReport) pick(c settings) (int, bool) {
 		return 0, false
 	}
 	size := fmt.Sprintf("%dp%d", c.Height, c.FPS)
+	var direct int
 	var losses, lows [2][]float64
 	for _, x := range r.Runs {
 		if x.Failure != "" || x.Main.FPS <= 0 || x.Main.Low1 <= 0 {
@@ -39,6 +40,9 @@ func (r localReport) pick(c settings) (int, bool) {
 		}
 		for i, mode := range []string{"NVENC ", "AMF "} {
 			if x.Mode == mode+size {
+				if i == 1 && x.CapturePath == "D3D11 to AMF" {
+					direct++
+				}
 				losses[i] = append(losses[i], x.LossPct)
 				lows[i] = append(lows[i], x.Main.Low1)
 			}
@@ -65,13 +69,16 @@ func (r localReport) pick(c settings) (int, bool) {
 			return compatibility, true
 		}
 	}
+	if direct == 3 {
+		return directAMF, true
+	}
 	return radeon, true
 }
 func plan(c settings, nv, amd bool, r localReport) []int {
 	switch c.Encoder {
 	case automatic:
 		if amd && !nv {
-			return []int{radeon, compatibility}
+			return []int{radeon, directAMF, compatibility}
 		}
 		if nv && !amd {
 			return []int{0}
@@ -80,11 +87,14 @@ func plan(c settings, nv, amd bool, r localReport) []int {
 			if best == compatibility {
 				return []int{compatibility, 0}
 			}
-			return []int{radeon, 0, compatibility}
+			if best == directAMF {
+				return []int{directAMF, 0, radeon, compatibility}
+			}
+			return []int{radeon, 0, directAMF, compatibility}
 		}
-		return []int{0, radeon, compatibility}
+		return []int{0, radeon, directAMF, compatibility}
 	case radeon:
-		return []int{radeon, compatibility}
+		return []int{radeon, directAMF, compatibility}
 	default:
 		return []int{c.Encoder}
 	}

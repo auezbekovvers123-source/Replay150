@@ -76,6 +76,7 @@ const (
 	radeon        = 1
 	compatibility = 2
 	automatic     = 3
+	directAMF     = 4 // Internal fallback only, never persisted.
 )
 
 var encoderNames = []string{"NVIDIA NVENC", "AMD Radeon (AMF)", "AMD AMF Compatibility", "Auto"}
@@ -86,10 +87,13 @@ func (c settings) args(hwnd uintptr) []string {
 		size = fmt.Sprintf(":width=%d:height=%d:resize_mode=scale_aspect", c.Height*16/9, c.Height)
 	}
 	filter := fmt.Sprintf("gfxcapture=hwnd=%d:max_framerate=%d%s:capture_cursor=%d,setpts=PTS-STARTPTS,fps=%d", hwnd, c.FPS, size, c.Cursor, c.FPS)
-	amd := c.Encoder == radeon || c.Encoder == compatibility
+	amd := c.Encoder == radeon || c.Encoder == directAMF || c.Encoder == compatibility
 	vendor := "0x10de"
 	if amd {
 		vendor = "0x1002"
+	}
+	if c.Encoder == radeon {
+		filter += ",scale_d3d11=format=nv12"
 	}
 	if c.Encoder == compatibility {
 		filter += ",hwdownload,format=bgra,format=nv12"
@@ -146,4 +150,14 @@ func (c settings) recording() settings {
 	c.Notice = 0
 	c.Updates = false
 	return c
+}
+
+func captureName(id int) string {
+	if id == directAMF {
+		return "AMD AMF (direct)"
+	}
+	if id == radeon {
+		return "AMD AMF (D3D11 NV12)"
+	}
+	return encoderNames[id]
 }

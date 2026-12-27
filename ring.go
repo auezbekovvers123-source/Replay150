@@ -21,6 +21,7 @@ type ring struct {
 	last                time.Time
 	size                int
 	readers             int
+	retired             []byte // One evicted buffer kept until the last snapshot finishes.
 	completed           int64
 	seconds, chunkBytes int
 }
@@ -35,6 +36,12 @@ func (r *ring) read(src io.Reader) error {
 	}
 	b := bufio.NewReaderSize(src, 188*256)
 	var g bytes.Buffer
+	r.Lock()
+	if r.readers == 0 && r.retired != nil {
+		g = *bytes.NewBuffer(r.retired[:0])
+		r.retired = nil
+	}
+	r.Unlock()
 	started, video := false, false
 	for {
 		p, err := b.Peek(188)
@@ -62,11 +69,18 @@ func (r *ring) read(src io.Reader) error {
 			for len(r.chunks) > seconds || r.size > seconds*chunkBytes*5/4 || (r.limit > 0 && r.allocated > r.limit) {
 				r.allocated -= cap(r.chunks[0])
 				r.size -= len(r.chunks[0])
-				if r.readers == 0 && cap(r.chunks[0]) <= chunkBytes*3/2 {
-					recycle = r.chunks[0][:0]
+				if cap(r.chunks[0]) <= chunkBytes*3/2 {
+					if r.readers == 0 {
+						recycle = r.chunks[0][:0]
+					} else if r.retired == nil {
+						r.retired = r.chunks[0][:0]
+					}
 				}
 				r.chunks[0] = nil
 				r.chunks = r.chunks[1:]
+			}
+			if recycle == nil && r.readers == 0 && r.retired != nil {
+				recycle, r.retired = r.retired, nil
 			}
 			r.Unlock()
 			g = *bytes.NewBuffer(recycle)
@@ -75,7 +89,10 @@ func (r *ring) read(src io.Reader) error {
 			started = true
 			video = false
 			g.Reset()
-			g.Grow(chunkBytes)
+			if g.Cap() < chunkBytes {
+				// Avoid bytes.Buffer's geometric growth when the target size changes.
+				g = *bytes.NewBuffer(make([]byte, 0, chunkBytes))
+			}
 		}
 		// First mapped stream is video on PID 256. Require a random access
 		// indicator and video PES start, not just a repeated program table.
@@ -140,7 +157,7 @@ func verifyVideo(path string, command func(...string) *exec.Cmd) error {
 }
 
 func writeMP4(path string, input io.Reader, command func(...string) *exec.Cmd) error {
-	return exportMP4(path, input, command, "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-metadata:s:a:0", "title=Playback", "-metadata:s:a:1", "title=Microphone")
+	return exportMP4(path, input, command, "-analyzeduration", "500000", "-probesize", "2097152", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-metadata:s:a:0", "title=Playback", "-metadata:s:a:1", "title=Microphone")
 }
 
 func trimMP4(path, out string, start, end float64, command func(...string) *exec.Cmd) error {

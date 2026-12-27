@@ -414,7 +414,7 @@ func ready() {
 					continue
 				}
 			}
-			result := panelState{Config: cfg, Status: previous, Last: lastText, Game: lastGame, Encoder: encoderNames[encoders[index]], Pending: pending, Startup: auto, Paused: paused, Folder: clipFolder(cfg), PID: os.Getpid()}
+			result := panelState{Config: cfg, Status: previous, Last: lastText, Game: lastGame, Encoder: captureName(encoders[index]), Pending: pending, Startup: auto, Paused: paused, Folder: clipFolder(cfg), PID: os.Getpid()}
 			if problem != nil {
 				result.Error = problem.Error()
 			}
@@ -526,7 +526,7 @@ func ready() {
 						index++
 						retry = time.Now()
 						attempts = 1
-						systray.Notify("Retrying capture", encoderNames[encoders[index]], false)
+						systray.Notify("Retrying capture", captureName(encoders[index]), false)
 					}
 					if s.buffered() > 0 {
 						recent = s
@@ -581,7 +581,7 @@ func ready() {
 						if cfg.AudioKbps == 0 {
 							label = fmt.Sprintf("Game only | %s %d FPS", optionName(0, cfg.Height), cfg.FPS)
 						}
-						label += " | " + encoderNames[encoders[index]]
+						label += " | " + captureName(encoders[index])
 						if warning := s.monitor(); warning != "" {
 							label = warning
 						}
@@ -592,7 +592,7 @@ func ready() {
 				}
 			}
 			if failed != 0 {
-				label = encoderNames[encoders[index]] + " failed | see capture.log"
+				label = captureName(encoders[index]) + " failed | see capture.log"
 				seconds := int(time.Until(retry).Seconds()) + 1
 				if seconds < 1 { seconds = 1 }
 				label = fmt.Sprintf("Capture stopped | retry %d in %ds", attempts, seconds)

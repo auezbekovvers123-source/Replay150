@@ -87,7 +87,7 @@ func captureDevice(stop <-chan struct{}, track *trackClock, hwnd uintptr, mic bo
 			now := time.Since(start).Microseconds()*48/1000
 			at := (int64(stamp)-origin)*48/10000
 			if flags&4 != 0 || stamp == 0 || origin == 0 || at > now+480 || at < now-48000 {
-				at = now-int64(n)
+				at = track.estimate(now, int64(n), flags&1 != 0)
 			}
 			pcm := silence[:n*4]
 			if flags&2 == 0 && data != nil { pcm = unsafe.Slice(data, n*4) }
