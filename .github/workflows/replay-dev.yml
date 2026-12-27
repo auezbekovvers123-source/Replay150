@@ -1,0 +1,22 @@
+name: Replay150 development checks
+on:
+  push:
+    branches: [dev/0.2.4-audio]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: go test -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_test.go bench_stats.go bench_stats_test.go desktop.go desktop_test.go
+      - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -mod=vendor -buildvcs=false -ldflags="-H windowsgui -s -w" -o Replay150.exe .
+      - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 set CGO_ENABLED=0
