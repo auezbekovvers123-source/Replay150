@@ -1,4 +1,4 @@
-# Replay150 Studio 2.1 beta
+# Replay150 Studio 2.2 beta
 
 The Windows x64 build was cross-compiled on Linux. No Windows hardware measurements were collected.
 
@@ -6,7 +6,7 @@ The Windows x64 build was cross-compiled on Linux. No Windows hardware measureme
 
 Use Go, FFmpeg and ffprobe on Linux. Run from the source directory.
 
-    go test -v settings.go ring.go jobs.go clock.go studio.go settings_test.go reliability_test.go harness_test.go
+    go test -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_test.go bench_stats.go bench_stats_test.go
 
 Tests cover settings, encoder argument generation, audio clock catch-up, silent 60 FPS MP4, stale settings, header-only input, three queued saves, and 7,200 accelerated segment insertions. Synthetic clips use software encoding for testing. The shipping recording path remains hardware-only.
 
@@ -18,3 +18,31 @@ Tests cover settings, encoder argument generation, audio clock catch-up, silent 
 4. Change only the notification preference and confirm the buffered duration persists. Open a second Studio page, change audio in the first and confirm stale edits cannot restore it in the other.
 5. Compare the same warm game benchmark three times each with Replay150 closed, NVENC active and AMF active. Keep power, resolution, FPS and graphics settings identical. Compare median FPS, 1% lows, memory and frame-time spikes while saving.
 6. Before a stable release test extended play, sleep and resume, disconnected audio devices, unavailable folders, storage exhaustion, exclusive fullscreen and driver recovery. Inspect capture.log and verify actual saved media.
+
+## Updating from 2.1 beta 3
+
+Use a public GitHub release tagged vX.Y.Z-beta.N or vX.Y.Z. Upload the
+installer to the downloads branch first. Include both of these lines in
+the release body, replacing COMMIT with the 40-character lowercase commit
+ID and HASH with the 64-character lowercase SHA-256 of the exact installer.
+
+~~~markdown
+[Download Setup](https://raw.githubusercontent.com/auezbekovvers123-source/Replay150/COMMIT/Replay150-Setup.exe)
+Installer SHA-256 — `HASH`
+~~~
+
+The hash detects a corrupt download. The release and installer share a
+GitHub trust boundary. The hash does not authenticate the publisher.
+
+On Windows, disable Start at sign-in and choose Check for updates. Cancel
+at the restart prompt and verify recording continues. Repeat, save a replay
+and accept. Check the queued clip, settings, startup preference and version
+after relaunch. Repeat with startup enabled and with an active trim.
+
+## Studio 2.2 and Benchmark v4
+
+- Choose Source. Verify native dimensions, including an odd-sized window rounded down to even pixels. Resize and verify a fresh buffer.
+- Test direct Radeon input and force a startup failure. Verify Compatibility still uses AMF and displays the active encoder. Exercise the Auto setting with and without matching reports. Set REPLAY_TEST_REPORT to a local dual-GPU test fixture with AMD Compatibility winning at 720p30 and NVENC at 1080p60 to run the optional selection check.
+- Stop the recorder process while the game is focused. Check recovery and continuity. Verify still menus warn without interrupting capture.
+- Run build-benchmark.cmd from the repository root. Compare Quick and Full results separately. Check resource readings against Task Manager. GPU utilization is the mean of the busiest sampled engine across all adapters. VRAM is the sum of dedicated usage. Both are system-wide. Driver and counter availability vary.
+- Full mode captures desktop audio. Run it in a quiet environment and avoid private calls. Check that each 150-second export contains audio. The tool checks that the track decodes but cannot establish whether the desktop was silent.

@@ -40,6 +40,9 @@ func clipFolder(c settings) string {
 	}
 	return clips
 }
+
+var trimBusy = make(chan bool, 1)
+
 func studio() (string, error) {
 	l, e := net.Listen("tcp4", "127.0.0.1:0")
 	if e != nil {
@@ -54,7 +57,7 @@ func studio() (string, error) {
 	host := l.Addr().String()
 	base := "http://" + host
 	var touched int64 = time.Now().Unix()
-	busy := make(chan bool, 1)
+	busy := trimBusy
 	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 20 * time.Second}
 	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != host || !strings.HasPrefix(r.URL.Path, root) || r.Method == "POST" && r.Header.Get("Origin") != base {
@@ -160,8 +163,7 @@ func studio() (string, error) {
 				return
 			}
 			out := strings.TrimSuffix(path, ".mp4") + fmt.Sprintf("-trim-%d.mp4", time.Now().UnixMilli())
-			cmd := remuxCommand("-nostdin", "-v", "error", "-n", "-ss", fmt.Sprint(start), "-i", path, "-t", fmt.Sprint(end-start), "-map", "0", "-c", "copy", out)
-			if err := cmd.Run(); err != nil {
+			if err := trimMP4(path, out, start, end, remuxCommand); err != nil {
 				http.Error(w, "Could not trim this clip.", 500)
 				return
 			}

@@ -1,17 +1,34 @@
-# Replay150 Studio
+# Replay150 Studio 2.2 beta 1
 
-**[Download Replay150 Setup · Windows 11 x64](https://raw.githubusercontent.com/auezbekovvers123-source/Replay150/9561819f5475dfaf809cda79b2d0636a292b2a76/Replay150-Setup.exe)** · [Report a bug](https://github.com/auezbekovvers123-source/Replay150/issues/new?template=bug_report.yml) · [Known issues](https://github.com/auezbekovvers123-source/Replay150/issues)
+**[Download Replay150 Setup · Windows 11 x64](https://raw.githubusercontent.com/auezbekovvers123-source/Replay150/be527727d84e2b6060d33c436bd8527f42f28989/Replay150-Setup.exe)** · [Report a bug](https://github.com/auezbekovvers123-source/Replay150/issues/new?template=bug_report.yml) · [Known issues](https://github.com/auezbekovvers123-source/Replay150/issues)
 
 Save the last 2 minutes and 30 seconds of gameplay as an MP4. Replay150 runs in the tray and keeps its rolling buffer in memory. Requires NVIDIA NVENC or AMD Radeon AMF. Recording uses GPU resources and may affect frame rates or battery life.
+
+## New in 2.2
+
+- **Source** records the game window at its native size, rounding odd dimensions down to even pixels. Resizing starts a new buffer. Save first.
+- **Auto** uses detected adapters and matching local benchmark reports. It favors stronger 1% lows when they differ by more than about 5%. With no matching results it prefers NVIDIA when available.
+- **AMD Radeon** tries direct input and can retry with CPU color conversion. **Compatibility** starts with that conversion. Both use hardware encoding. Quality stays fixed.
+- Automatic retries reuse recent complete segments when compatible. Studio warns if capture falls behind or appears frozen. A static menu can trigger a warning.
+- **Check for updates** in the tray downloads and verifies Setup before a confirmed restart. Older versions without that menu need one manual installation. Settings, clips and the sign-in preference survive updates.
+- Trims are checked before appearing in Studio. Restoring defaults asks for confirmation. Saving recreates a missing clips folder.
+
+## Benchmark v4
+
+[Download the separate benchmark for Windows x64](https://raw.githubusercontent.com/auezbekovvers123-source/Replay150/be527727d84e2b6060d33c436bd8527f42f28989/Replay150-Benchmark-v4.exe)
+
+Install Replay150 first, quit it from the tray and run the benchmark. Choose **No** for the quick video-only test (about 11 minutes) or **Yes** for the full 150-second test with desktop audio (about 72 minutes). Full mode includes desktop calls and notifications. Temporary clips are removed on normal exit.
+
+Both modes compare NVENC and AMF at 720p30, 720p60, 1080p30 and 1080p60. Reports include frame times, save times and system resource readings where supported. Look in **Videos → Replay150 Benchmarks** for the HTML and JSON reports. Results include a comparison with the previous compatible report when available. Restart Replay150 after benchmarking to refresh Auto.
 
 ## Your first replay
 
 1. Quit any older copy from the tray. Run **Replay150-Setup.exe** and confirm once. It includes FFmpeg, launches immediately and starts at sign-in. This beta is unsigned, so Windows may show a publisher warning.
-2. NVIDIA is the default. On Radeon, choose **Settings → Encoder → AMD Radeon** from the tray.
+2. NVIDIA is the default. On hybrid systems try **Settings → Encoder → Auto**. Radeon users can choose **AMD Radeon (AMF)** or **AMD AMF Compatibility**.
 3. With your game focused, press **Ctrl+Alt+F9** once. Return to the game after confirming. Repeat for each new game.
 4. Press **Alt+F10** to save what has buffered so far. Find clips in **Videos → Replay150**. If another recorder uses that shortcut, change it in Studio.
 
-**Privacy** — Replay150 captures the display while a remembered game is focused, including visible overlays. Desktop audio includes calls and notifications. The mic is off by default. Restoring defaults re-enables desktop audio.
+**Privacy** — Replay150 captures the game window while a remembered game is focused, including visible overlays. Desktop audio includes calls and notifications. The mic is off by default. Restoring defaults asks for confirmation before re-enabling desktop audio.
 
 Open Studio from the tray to change quality, frame rate, duration or audio. To remove the app, quit it and use **Windows Settings → Apps → Installed apps**. Clips and preferences stay on disk.
 
@@ -26,4 +43,8 @@ go build -buildvcs=false -ldflags="-H windowsgui -s -w" -o Replay150.exe .
 makensis /DFFMPEG=ffmpeg.exe setup.nsi
 ```
 
-Installer SHA-256 for 2.1 beta — `fe4c12dca5f3b18e4fb9815bd946c54062e4b009ecba74573b9bbf7d9cd630a9`
+Build the optional benchmark with `build-benchmark.cmd`.
+
+Installer SHA-256 for 2.2 beta 1 — `772d011afd67d94e018f7cc627c947b9135bf243f0f2c409c840978d9845b42c`
+
+Benchmark SHA-256 — `8f15eb8c94ec01fe4fe77e6933a478517d3180358ae69ead64c1aaa623e216f2`

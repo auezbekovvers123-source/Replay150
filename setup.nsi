@@ -1,5 +1,5 @@
 Unicode true
-Name "Replay150 Studio 2.1 beta"
+Name "Replay150 Studio 2.2 beta 1"
 OutFile "Replay150-Setup.exe"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Replay150"
@@ -20,7 +20,28 @@ UninstPage instfiles
   ready:
 !macroend
 
+!include FileFunc.nsh
+Var upgrading
 Function .onInit
+  IfFileExists "$LOCALAPPDATA\Replay150\Replay150.exe" 0 fresh
+  StrCpy $upgrading "yes"
+  ${GetParameters} $0
+  StrCmp $0 "/UPDATE" waitForExit
+  MessageBox MB_OKCANCEL "Update Replay150 and keep your sign-in preference, settings and clips?" IDOK waitForExit
+  Abort
+  waitForExit:
+  StrCpy $1 100
+  retry:
+  System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\Replay150Solo") p.r0'
+  StrCmp $0 0 approved
+  System::Call 'kernel32::CloseHandle(p r0)'
+  Sleep 100
+  IntOp $1 $1 - 1
+  IntCmp $1 0 blocked blocked retry
+  blocked:
+  MessageBox MB_RETRYCANCEL "Quit Replay150 from the tray, then click Retry." IDRETRY waitForExit
+  Abort
+  fresh:
   !insertmacro CheckRunning
   MessageBox MB_OKCANCEL "Install Replay150 and start it at sign-in?$\r$\n$\r$\nPress Ctrl+Alt+F9 once in each game to enable display buffering, including on battery. Desktop audio is on by default, microphone off. Press Alt+F10 to save.$\r$\n$\r$\nRadeon users should select AMD AMF in tray settings." IDOK approved
   Abort
@@ -40,9 +61,10 @@ Section
   ClearErrors
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Replay150.lnk" "$INSTDIR\Replay150.exe"
+  StrCmp $upgrading "yes" +2
   WriteRegStr HKCU "${START}" "Replay150" '"$INSTDIR\Replay150.exe"'
   WriteRegStr HKCU "${APP}" "DisplayName" "Replay150 Studio"
-  WriteRegStr HKCU "${APP}" "DisplayVersion" "2.1 beta"
+  WriteRegStr HKCU "${APP}" "DisplayVersion" "2.2 beta 1"
   WriteRegStr HKCU "${APP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   Exec '"$INSTDIR\Replay150.exe"'
   IfErrors 0 +2

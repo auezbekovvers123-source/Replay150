@@ -78,7 +78,7 @@ func TestRadeon(t *testing.T) {
 		c.AudioKbps = audio
 		c.Encoder = radeon
 		amd := strings.Join(c.args(456), " ")
-		for _, want := range []string{"vendor_id=0x1002", "scale_d3d11=format=nv12[v]", "-c:v h264_amf", "-g 30", "-rc cbr", "hwnd=456:"} {
+		for _, want := range []string{"vendor_id=0x1002", "fps=30[v]", "-c:v h264_amf", "-g 30", "-rc cbr", "hwnd=456:"} {
 			if !strings.Contains(amd, want) {
 				t.Fatal(amd)
 			}
@@ -118,8 +118,5 @@ func TestStudioOptions(t *testing.T) {
 	c.SaveKey = 13
 	if c.valid() {
 		t.Fatal("bad shortcut")
-	}
-	if !newer("v2.1.0") || newer("v2.0.0") || newer("v0.1.0") || newer("v2.0.0-beta.1") {
-		t.Fatal("release filter")
 	}
 }

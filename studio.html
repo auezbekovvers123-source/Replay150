@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Replay150 Studio 2.1</title>
+<title>Replay150 Studio 2.2</title>
 <style>
 @font-face{font-family:Geist;src:url(geist.woff2) format('woff2');font-weight:100 900;font-display:swap}
 :root{color-scheme:dark;--bg:#151618;--rail:#101113;--text:#f3f4f4;--soft:#a5a8ae;--accent:#80e4bc;--surface:#232528;--line:#303236;--hover:#2c2e31}
@@ -109,7 +109,7 @@ video{width:100%;display:block;aspect-ratio:16/9;background:#090a0b;border-radiu
 <h2 class="group">Video quality</h2>
 <div class="presets" aria-label="Quality presets"><button id="light">Performance</button><button id="smooth">Smooth 60</button><button id="high">High detail</button></div>
 <div class="grid" id="video"></div>
-<h2 class="group">Encoding</h2><div class="grid" id="encoding"></div><p id="codecHint" hidden>HEVC playback requires a compatible player.</p>
+<h2 class="group">Encoding</h2><div class="grid" id="encoding"></div><p id="encoderHint"></p><p id="codecHint" hidden>HEVC playback requires a compatible player.</p>
 </section>
 <section id="sound" hidden><h2>Playback</h2><div id="audio" class="grid"></div><p id="privacy"></p><h2 class="group">Microphone</h2><div class="grid" id="mic"></div><p id="micHint"></p></section>
 <section id="controls" hidden><h2>Keyboard shortcuts</h2><div class="grid" id="keys"></div><p>Press the game shortcut while playing to register a game. Press it again to remove it.</p><h2 class="group">Notifications</h2><div class="grid" id="notices"><label>Check GitHub daily for updates<select id="Updates"><option value="0">Off</option><option value="1">Notify me</option></select></label></div></section>
@@ -163,6 +163,7 @@ function update(){
  $('Mic').disabled=$('Source').disabled=off
  $('privacy').textContent=off?'Audio is off.':c.Source?'Captures the game and its child processes. Other apps stay silent.':'Desktop audio includes calls and notifications.'
  $('micHint').textContent=off?'Choose an audio bitrate to enable the microphone.':c.Mic?'The default microphone records on a separate second track.':'Microphone recording is off.'
+ $('encoderHint').textContent=(c.Height?'':'Source keeps the window size rounded down to even pixels. Resizing starts a new buffer. ')+['Uses NVIDIA hardware encoding.','Tries direct encoding first, then compatibility mode if needed.','CPU color conversion with Radeon hardware encoding.','Uses matching local benchmarks and detected GPUs. Quality stays fixed.'][c.Encoder]
  $('codecHint').hidden=!c.Codec
  const pos=durations.indexOf(c.Seconds)
  $('length').textContent=clock(c.Seconds)
@@ -191,11 +192,11 @@ async function init(){
   b.onclick=()=>{$('Seconds').value=i;update()};$('marks').append(b)
  })
  add('limits','BufferMB','Buffer limit',[0,128,256,512,1024],x=>x?x+' MB':'Automatic')
- add('video','Height','Resolution',a[0],x=>x+'p')
+ add('video','Height','Resolution',a[0],x=>x?x+'p':'Source')
  add('video','FPS','Frame rate',a[1],x=>x+' FPS')
  add('video','Mbps','Video bitrate',a[2],x=>x+' Mbps')
  add('video','Cursor','Mouse cursor',a[5],x=>['Hidden','Visible'][x])
- add('encoding','Encoder','Hardware encoder',a[6],x=>['NVIDIA NVENC','AMD Radeon (AMF)'][x])
+ add('encoding','Encoder','Hardware encoder',a[6],x=>['NVIDIA NVENC','AMD Radeon (AMF)','AMD AMF Compatibility','Auto'][x])
  add('encoding','Codec','MP4 codec',[0,1],x=>['H.264','HEVC (H.265)'][x])
  add('audio','Source','Audio source',[0,1],x=>['Desktop','Game only (beta)'][x])
  add('audio','AudioKbps','Bitrate per track',a[4],x=>x?x+' kbps':'Off')

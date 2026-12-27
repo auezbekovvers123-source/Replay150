@@ -15,7 +15,7 @@ type settings struct {
 }
 
 var defaults = settings{Height: 720, FPS: 30, Mbps: 4, Seconds: 150, AudioKbps: 128, Notice: 1, SaveKey: 10, GameKey: 9}
-var choices = [][]int{{540, 720, 900, 1080, 1440}, {24, 30, 45, 60}, {2, 4, 6, 8, 12, 16, 20}, {15, 30, 60, 90, 120, 150, 180, 300}, {0, 96, 128, 192, 256}, {0, 1}, {0, 1}}
+var choices = [][]int{{540, 720, 900, 1080, 1440, 0}, {24, 30, 45, 60}, {2, 4, 6, 8, 12, 16, 20}, {15, 30, 60, 90, 120, 150, 180, 300}, {0, 96, 128, 192, 256}, {0, 1}, {0, 1, 2, 3}}
 
 func (c *settings) fields() []*int {
 	return []*int{&c.Height, &c.FPS, &c.Mbps, &c.Seconds, &c.AudioKbps, &c.Cursor, &c.Encoder}
@@ -72,16 +72,27 @@ func (c settings) store(path string) error {
 }
 func (c settings) bytesPerSecond() int { return (c.Mbps*1000 + c.AudioKbps*(1+c.Mic)) * 125 }
 
-const radeon = 1
+const (
+	radeon        = 1
+	compatibility = 2
+	automatic     = 3
+)
 
-var encoderNames = []string{"NVIDIA NVENC", "AMD Radeon (AMF)"}
+var encoderNames = []string{"NVIDIA NVENC", "AMD Radeon (AMF)", "AMD AMF Compatibility", "Auto"}
 
 func (c settings) args(hwnd uintptr) []string {
-	filter := fmt.Sprintf("gfxcapture=hwnd=%d:max_framerate=%d:width=%d:height=%d:resize_mode=scale_aspect:capture_cursor=%d,setpts=PTS-STARTPTS,fps=%d", hwnd, c.FPS, c.Height*16/9, c.Height, c.Cursor, c.FPS)
+	size := ":width=-2:height=-2" // Keep native size, rounding odd edges down for YUV 4:2:0.
+	if c.Height != 0 {
+		size = fmt.Sprintf(":width=%d:height=%d:resize_mode=scale_aspect", c.Height*16/9, c.Height)
+	}
+	filter := fmt.Sprintf("gfxcapture=hwnd=%d:max_framerate=%d%s:capture_cursor=%d,setpts=PTS-STARTPTS,fps=%d", hwnd, c.FPS, size, c.Cursor, c.FPS)
+	amd := c.Encoder == radeon || c.Encoder == compatibility
 	vendor := "0x10de"
-	if c.Encoder == radeon {
+	if amd {
 		vendor = "0x1002"
-		filter += ",scale_d3d11=format=nv12"
+	}
+	if c.Encoder == compatibility {
+		filter += ",hwdownload,format=bgra,format=nv12"
 	}
 	filter += "[v]"
 	dual := c.Mic == 1 && c.AudioKbps > 0
@@ -91,6 +102,10 @@ func (c settings) args(hwnd uintptr) []string {
 	a := []string{"-hide_banner", "-init_hw_device", "d3d11va=gpu:,vendor_id=" + vendor, "-filter_hw_device", "gpu", "-loglevel", "error", "-nostdin"}
 	if c.AudioKbps > 0 {
 		a = append(a, "-analyzeduration", "1", "-probesize", "32", "-f", "s16le", "-ar", "48000", "-ac", strconv.Itoa(2+2*c.Mic), "-i", "pipe:0")
+	}
+	if c.Encoder == compatibility {
+		// Bound CPU scaling workers on hybrid laptops.
+		a = append(a, "-filter_complex_threads", "2")
 	}
 	a = append(a, "-filter_complex", filter, "-map", "[v]")
 	if c.AudioKbps > 0 {
@@ -102,7 +117,7 @@ func (c settings) args(hwnd uintptr) []string {
 		a = append(a, "-c:a", "aac", "-b:a", strconv.Itoa(c.AudioKbps)+"k")
 	}
 	rate := strconv.Itoa(c.Mbps) + "M"
-	if c.Encoder == radeon {
+	if amd {
 		a = append(a, "-c:v", "h264_amf", "-usage", "lowlatency", "-quality", "speed")
 	} else {
 		a = append(a, "-c:v", "h264_nvenc", "-preset", "p2", "-tune", "ll")
@@ -118,17 +133,10 @@ func (c settings) args(hwnd uintptr) []string {
 			}
 		}
 	}
-	if c.Encoder != radeon {
+	if !amd {
 		a = append(a, "-no-scenecut", "1")
 	}
 	return append(a, "-pat_period", "9999", "-f", "mpegts", "pipe:1")
-}
-
-// This build is 2.1.0 beta, so the stable 2.1.0 release is newer.
-func newer(tag string) bool {
-	var major, minor, patch int
-	n, _ := fmt.Sscanf(tag, "v%d.%d.%d", &major, &minor, &patch)
-	return n == 3 && (major > 2 || major == 2 && minor >= 1) && minor >= 0 && patch >= 0 && tag == fmt.Sprintf("v%d.%d.%d", major, minor, patch)
 }
 
 func (c settings) recording() settings {

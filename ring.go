@@ -34,11 +34,11 @@ func (r *ring) read(src io.Reader) error {
 		chunkBytes = 580000
 	}
 	b := bufio.NewReaderSize(src, 188*256)
-	var p [188]byte
 	var g bytes.Buffer
 	started, video := false, false
 	for {
-		if _, err := io.ReadFull(b, p[:]); err != nil {
+		p, err := b.Peek(188)
+		if err != nil {
 			return err
 		}
 		if p[0] != 71 {
@@ -48,6 +48,7 @@ func (r *ring) read(src io.Reader) error {
 		// Ignore leading service tables and never publish a header-only chunk.
 		pat := p[1] == 0x40 && p[2] == 0
 		if !started && !pat {
+			b.Discard(188)
 			continue
 		}
 		if pat && video {
@@ -84,7 +85,8 @@ func (r *ring) read(src io.Reader) error {
 				video = true
 			}
 		}
-		g.Write(p[:])
+		g.Write(p)
+		b.Discard(188)
 		if g.Len() > 8000000 {
 			return errors.New("missing keyframes")
 		}
@@ -105,6 +107,9 @@ func (r *ring) snapshot(path string, command func(...string) *exec.Cmd) func() e
 		defer func() { r.Lock(); r.readers--; r.Unlock() }()
 		if len(a) == 0 {
 			return errors.New("Replay is still starting.")
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			return fmt.Errorf("cannot open clips folder: %w", err)
 		}
 		parts := make([]io.Reader, len(a))
 		for i, b := range a {
@@ -135,6 +140,15 @@ func verifyVideo(path string, command func(...string) *exec.Cmd) error {
 }
 
 func writeMP4(path string, input io.Reader, command func(...string) *exec.Cmd) error {
+	return exportMP4(path, input, command, "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-metadata:s:a:0", "title=Playback", "-metadata:s:a:1", "title=Microphone")
+}
+
+func trimMP4(path, out string, start, end float64, command func(...string) *exec.Cmd) error {
+	return exportMP4(out, nil, command, "-ss", fmt.Sprint(start), "-i", path, "-t", fmt.Sprint(end-start), "-map", "0", "-c", "copy")
+}
+
+// Keep incomplete exports out of Studio until a video frame decodes.
+func exportMP4(path string, input io.Reader, command func(...string) *exec.Cmd, args ...string) error {
 	tmp, e := os.CreateTemp(filepath.Dir(path), ".replay-*.part")
 	if e != nil {
 		return e
@@ -143,7 +157,8 @@ func writeMP4(path string, input io.Reader, command func(...string) *exec.Cmd) e
 	if e = tmp.Close(); e != nil {
 		return e
 	}
-	c := command("-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-metadata:s:a:0", "title=Playback", "-metadata:s:a:1", "title=Microphone", "-f", "mp4", tmp.Name())
+	options := append([]string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y"}, args...)
+	c := command(append(options, "-f", "mp4", tmp.Name())...)
 	c.Stdin = input
 	if _, e = c.Output(); e != nil {
 		if ex, ok := e.(*exec.ExitError); ok && len(ex.Stderr) > 0 {
@@ -197,4 +212,40 @@ func (r *ring) sample(command func(...string) *exec.Cmd) error {
 		}
 	}
 	return errors.New("sample was black")
+}
+
+// Compare decoded frames from the latest complete GOP outside the timed run.
+func (r *ring) motionCheck(command func(...string) *exec.Cmd) error {
+	r.Lock()
+	if len(r.chunks) == 0 {
+		r.Unlock()
+		return fmt.Errorf("No complete video segment")
+	}
+	r.readers++
+	b := r.chunks[len(r.chunks)-1]
+	defer func() { r.Lock(); r.readers--; r.Unlock() }()
+	r.Unlock()
+	c := command("-nostdin", "-v", "error", "-threads", "1", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-vf", "fps=4,scale=64:36", "-frames:v", "4", "-pix_fmt", "gray", "-c:v", "rawvideo", "-threads", "1", "-f", "rawvideo", "pipe:1")
+	c.Stdin = bytes.NewReader(b)
+	frames, e := c.Output()
+	const size = 64 * 36
+	if e != nil || len(frames) < 3*size {
+		return fmt.Errorf("Too few decodable frames to verify motion")
+	}
+	moving := 0
+	for i := size; i+size <= len(frames); i += size {
+		changed := 0
+		for j, v := range frames[i : i+size] {
+			if d := int(v) - int(frames[i-size+j]); d > 8 || d < -8 {
+				changed++
+			}
+		}
+		if changed > size/20 {
+			moving++
+		}
+	}
+	if moving < 2 {
+		return fmt.Errorf("Frozen or black video. No reliable motion detected")
+	}
+	return nil
 }

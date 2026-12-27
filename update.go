@@ -1,0 +1,112 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"regexp"
+	"strconv"
+	"time"
+)
+
+const currentVersion = "v2.2.0-beta.1"
+const repository = "auezbekovvers123-source/Replay150"
+
+var versionPattern = regexp.MustCompile(`^v(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})(?:-beta\.([1-9][0-9]{0,7}))?$`)
+
+func version(tag string) [4]int {
+	var v [4]int
+	m := versionPattern.FindStringSubmatch(tag)
+	if m == nil {
+		return v
+	}
+	for i, s := range m[1:] {
+		v[i], _ = strconv.Atoi(s)
+	}
+	if m[4] == "" {
+		v[3] = 100000000
+	}
+	return v
+}
+func later(a, b string) bool {
+	x, y := version(a), version(b)
+	for i, n := range x {
+		if n != y[i] {
+			return n > y[i]
+		}
+	}
+	return false
+}
+
+type releaseInfo struct {
+	Tag   string `json:"tag_name"`
+	Body  string `json:"body"`
+	Draft bool   `json:"draft"`
+}
+
+var updateFile = regexp.MustCompile("^update-[0-9]+[.]exe$")
+var installerURL = regexp.MustCompile(`https://raw\.githubusercontent\.com/` + repository + `/[0-9a-f]{40}/Replay150-Setup\.exe\)`)
+var checksum = regexp.MustCompile("(?m)^Installer SHA-256[^\\r\\n]*?\x60([a-f0-9]{64})\x60[ \\t]*\\r?$")
+
+func (r releaseInfo) installer() (string, string, error) {
+	link := installerURL.FindString(r.Body)
+	hash := checksum.FindStringSubmatch(r.Body)
+	if link == "" || hash == nil {
+		return "", "", fmt.Errorf("This release has no verifiable installer. Check GitHub Releases.")
+	}
+	return link[:len(link)-1], hash[1], nil
+}
+func fetch(url string, timeout time.Duration) (io.ReadCloser, error) {
+	client := http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Get(url)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != 200 {
+		resp.Body.Close()
+		return nil, fmt.Errorf("GitHub returned %s", resp.Status)
+	}
+	return resp.Body, nil
+}
+func verifiedCopy(dst io.Writer, src io.Reader, want string) error {
+	const limit = 128 << 20
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(dst, h), io.LimitReader(src, limit+1))
+	if err != nil {
+		return err
+	}
+	if n == 0 || n > limit || hex.EncodeToString(h.Sum(nil)) != want {
+		return fmt.Errorf("Installer verification failed. Nothing was installed.")
+	}
+	return nil
+}
+func download(r releaseInfo, dir string) (string, error) {
+	url, hash, err := r.installer()
+	if err != nil {
+		return "", err
+	}
+	body, err := fetch(url, 5*time.Minute)
+	if err != nil {
+		return "", err
+	}
+	defer body.Close()
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(dir, "update-*.exe")
+	if err != nil {
+		return "", err
+	}
+	err = verifiedCopy(f, body, hash)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
+}

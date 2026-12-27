@@ -156,3 +156,53 @@ func TestTwoHoursAccelerated(t *testing.T) {
 		}
 	}
 }
+
+func TestTrimAndMissingFolder(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "missing")
+	src := filepath.Join(dir, "source.mp4")
+	out := filepath.Join(dir, "copy.mp4")
+	r := &ring{limit: 16 << 20}
+	synthetic(t, r, 4)
+	if err := r.snapshot(src, ff)(); err != nil {
+		t.Fatal(err)
+	}
+	if err := trimMP4(src, out, 0, 2, ff); err != nil {
+		t.Fatal(err)
+	}
+	if err := trimMP4(src, out, 0, 1, ff); !os.IsExist(err) {
+		t.Fatalf("collision: %v", err)
+	}
+	if err := trimMP4(src+".missing", out+".mp4", 0, 1, ff); err == nil {
+		t.Fatal("missing input accepted")
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 2 {
+		t.Fatalf("unexpected files %v %v", files, err)
+	}
+}
+
+func TestFullAudioReplay(t *testing.T) {
+	r := &ring{seconds: 150}
+	synthetic(t, r, 154)
+	if len(r.chunks) != 150 {
+		t.Fatalf("buffered %d", len(r.chunks))
+	}
+	out := filepath.Join(t.TempDir(), "full.mp4")
+	start := time.Now()
+	if e := r.save(out, ff); e != nil {
+		t.Fatal(e)
+	}
+	t.Log("synthetic save", time.Since(start))
+	data, e := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "csv=p=0", out).Output()
+	t.Log(string(data))
+	if e != nil || !strings.Contains(string(data), "audio") || !strings.Contains(string(data), "video") {
+		t.Fatal("missing stream")
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		fields := strings.Split(line, ",")
+		d, e := strconv.ParseFloat(fields[len(fields)-1], 64)
+		if e != nil || d < 149 || d > 151 {
+			t.Fatal(line)
+		}
+	}
+}

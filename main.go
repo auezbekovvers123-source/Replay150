@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"syscall"
 	"time"
 	"unsafe"
@@ -93,22 +92,44 @@ func main() {
 	systray.Run(ready, func() {})
 }
 
+func windowSize(hwnd uintptr) (size [2]int32) {
+	var rect [4]int32
+	if ok, _, _ := user.NewProc("GetWindowRect").Call(hwnd, uintptr(unsafe.Pointer(&rect[0]))); ok != 0 {
+		size = [2]int32{rect[2] - rect[0], rect[3] - rect[1]}
+	}
+	return
+}
+
 type session struct {
+	dimensions [2]int32
+	encoder    int
 	*ring
-	game              string
-	baseline          int64
-	probe             chan error
-	verified, probing bool
-	checkAfter        time.Time
-	c                 *exec.Cmd
-	done              chan bool
-	muted             chan bool
-	quiet             bool
+	game                string
+	baseline            int64
+	probe               chan error
+	verified, probing   bool
+	checkAfter          time.Time
+	c                   *exec.Cmd
+	done                chan bool
+	muted               chan bool
+	quiet               bool
+	health              chan string
+	nextScan, rateStart time.Time
+	rateCount           int64
+	warning             string
+	lag                 bool
+	staticSamples       int
 }
 
 func begin(hwnd uintptr, cfg settings, game string, history *ring) *session {
 	s := &session{done: make(chan bool), muted: make(chan bool, 2)}
 	s.game = game
+	s.encoder = cfg.Encoder
+	if cfg.Height == 0 {
+		s.dimensions = windowSize(hwnd)
+	}
+	s.health = make(chan string, 1)
+	s.nextScan = time.Now().Add(25 * time.Second)
 	s.probe = make(chan error, 1)
 	if history == nil {
 		history = &ring{limit: cfg.BufferMB * 1000000, seconds: cfg.Seconds, chunkBytes: cfg.bytesPerSecond() * 9 / 8}
@@ -169,14 +190,19 @@ func ready() {
 	settingsPath := join(home, "settings.json")
 	cfg := loadSettings(settingsPath)
 	go keys(cfg)
+	cleanUpdates()
+	updateItem := systray.AddMenuItem("Check for updates...", "")
+	updateReady := make(chan string)
 	if cfg.Updates {
-		go checkUpdates()
+		go checkUpdates(false, updateItem, updateReady)
 	}
 	daily := time.NewTicker(24 * time.Hour)
 	defer daily.Stop()
 	saveTitle := func() string { return fmt.Sprintf("Save replay     Alt+F%d", cfg.SaveKey) }
 	save.SetTitle(saveTitle())
 	changes, updateMenu := settingsMenu(cfg)
+	encoders := encoderPlan(cfg)
+	index := 0
 	var retry time.Time
 	var attempts int
 	var panel string
@@ -253,7 +279,7 @@ func ready() {
 		}
 		reset := cfg.recording() != next.recording()
 		if next.Updates && !cfg.Updates {
-			go checkUpdates()
+			go checkUpdates(false, updateItem, updateReady)
 		}
 		cfg = next
 		save.SetTitle(saveTitle())
@@ -263,6 +289,8 @@ func ready() {
 		}
 		recent = nil
 		stop()
+		encoders = encoderPlan(cfg)
+		index = 0
 		target = 0
 		failed = 0
 		attempts = 0
@@ -271,9 +299,31 @@ func ready() {
 	}
 	for {
 		select {
+		case <-updateItem.ClickedCh:
+			go checkUpdates(true, updateItem, updateReady)
+		case path := <-updateReady:
+			select {
+			case trimBusy <- true:
+			default:
+				os.Remove(path)
+				go ask("Wait for the current trim to finish and check again.", 48)
+				continue
+			}
+			stop()
+			for pending > 0 {
+				finish(<-result)
+			}
+			if err := exec.Command(path, "/UPDATE").Start(); err != nil {
+				<-trimBusy
+				os.Remove(path)
+				go ask("Could not start Setup. "+err.Error(), 16)
+				continue
+			}
+			systray.Quit()
+			return
 		case <-daily.C:
 			if cfg.Updates {
-				go checkUpdates()
+				go checkUpdates(false, updateItem, updateReady)
 			}
 		case <-openStudio.ClickedCh:
 			if panel == "" || time.Since(opened) > 2*time.Minute {
@@ -317,7 +367,7 @@ func ready() {
 					}
 				}
 			}
-			if h != target || (s != nil && game != s.game) {
+			if h != target || (s != nil && (game != s.game || cfg.Height == 0 && windowSize(h) != s.dimensions)) {
 				attempts = 0
 				if s != nil {
 					if s.buffered() > 0 {
@@ -334,7 +384,7 @@ func ready() {
 			}
 			if recent != nil && time.Now().After(expires) {
 				recent = nil
-				runtime.GC()
+
 			}
 			if failed != 0 && attempts <= 3 && time.Now().After(retry) {
 				failed = 0
@@ -342,11 +392,13 @@ func ready() {
 			if h != 0 && s == nil && failed != h {
 				started = time.Now()
 				var history *ring
-				if recent != nil && recent.game == game {
+				if recent != nil && recent.game == game && recent.encoder == encoders[index] && (cfg.Height != 0 || recent.dimensions == windowSize(h)) {
 					history = recent.ring
 				}
 				recent = nil
-				s = begin(h, cfg, game, history)
+				actual := cfg
+				actual.Encoder = encoders[index]
+				s = begin(h, actual, game, history)
 			}
 			ok := false
 			if s != nil {
@@ -361,6 +413,12 @@ func ready() {
 					attempts++
 					retry = time.Now().Add(time.Duration(2*attempts) * time.Second)
 					lastProblem = "Capture failed | see capture.log"
+					if !s.verified && index+1 < len(encoders) {
+						index++
+						retry = time.Now()
+						attempts = 1
+						systray.Notify("Retrying capture", encoderNames[encoders[index]], false)
+					}
 					if s.buffered() > 0 {
 						recent = s
 						expires = time.Now().Add(30 * time.Second)
@@ -378,6 +436,9 @@ func ready() {
 								s.c.Process.Kill()
 							}
 						}
+					}
+					if ok && !s.verified && time.Since(started) > 25*time.Second && index+1 < len(encoders) {
+						s.c.Process.Kill()
 					}
 					if ok && !s.verified {
 						select {
@@ -407,9 +468,13 @@ func ready() {
 						}
 						recent = nil
 						lastProblem = ""
-						label = fmt.Sprintf("Game + audio | %dp %d FPS", cfg.Height, cfg.FPS)
+						label = fmt.Sprintf("Game + audio | %s %d FPS", optionName(0, cfg.Height), cfg.FPS)
 						if cfg.AudioKbps == 0 {
-							label = fmt.Sprintf("Game only | %dp %d FPS", cfg.Height, cfg.FPS)
+							label = fmt.Sprintf("Game only | %s %d FPS", optionName(0, cfg.Height), cfg.FPS)
+						}
+						label += " | " + encoderNames[encoders[index]]
+						if warning := s.monitor(); warning != "" {
+							label = warning
 						}
 						if s.quiet {
 							label = "Audio source unavailable"
@@ -418,7 +483,7 @@ func ready() {
 				}
 			}
 			if failed != 0 {
-				label = encoderNames[cfg.Encoder] + " failed | see capture.log"
+				label = encoderNames[encoders[index]] + " failed | see capture.log"
 				if attempts <= 3 {
 					label = fmt.Sprintf("Retrying capture (%d/3)", attempts)
 				}
@@ -477,7 +542,7 @@ func ready() {
 			recent = nil
 			target = 0
 			failed = 0
-			runtime.GC()
+
 		case <-pause.ClickedCh:
 			paused = !paused
 			if paused {
@@ -487,7 +552,7 @@ func ready() {
 				failed = 0
 				recent = nil
 				pause.SetTitle("Resume capture")
-				runtime.GC()
+
 			} else {
 				pause.SetTitle("Pause and clear buffer")
 			}
@@ -554,6 +619,55 @@ func (s *session) buffered() int {
 
 func remuxCommand(args ...string) *exec.Cmd {
 	c := exec.Command(engine, args...)
-	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x4000}
 	return c
+}
+
+// Sparse checks keep video decoding off the capture thread. Still menus
+// can look frozen, so a static frame alone never triggers a restart.
+func (s *session) monitor() string {
+	_, _, count, _ := s.stats()
+	if s.rateStart.IsZero() {
+		s.rateStart = time.Now()
+		s.rateCount = count
+	}
+	if passed := time.Since(s.rateStart); passed >= 12*time.Second {
+		slow := float64(count-s.rateCount) < passed.Seconds()*0.8
+		if slow && !s.lag {
+			systray.Notify("Replay falling behind", "Check encoder load or lower the capture settings.", false)
+		}
+		s.lag = slow
+		s.rateCount = count
+		s.rateStart = time.Now()
+	}
+	select {
+	case warning := <-s.health:
+		if warning != "" {
+			s.staticSamples++
+		} else {
+			s.staticSamples = 0
+		}
+		if s.staticSamples >= 2 && s.warning == "" {
+			systray.Notify("Check your replay", warning, false)
+		}
+		if s.staticSamples >= 2 || warning == "" {
+			s.warning = warning
+		}
+		s.nextScan = time.Now().Add(25 * time.Second)
+	default:
+	}
+	if !s.nextScan.IsZero() && time.Now().After(s.nextScan) {
+		s.nextScan = time.Time{}
+		go func() {
+			msg := ""
+			if err := s.motionCheck(remuxCommand); err != nil {
+				msg = "Video may be still or black | check clip"
+			}
+			s.health <- msg
+		}()
+	}
+	if s.lag {
+		return "Recording below target speed"
+	}
+	return s.warning
 }

@@ -1,4 +1,4 @@
-Replay150 Studio 2.1 beta | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
+Replay150 Studio 2.2 beta 1 | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
 
 Quit any previous Replay150 from its tray icon before updating.
 Run Replay150-Setup.exe and confirm installation once. Free Alt+F10 if
@@ -7,7 +7,24 @@ This beta is unsigned. Source is available on GitHub.
 The installer writes to %LOCALAPPDATA%\Replay150 and registers Replay150
 under your Windows account's Run key.
 
-2.1 reliability changes
+2.2 capture changes
+Source resolution keeps the initial game window size rounded down to even
+pixels. Resizing the window starts a fresh buffer. Save first.
+Auto uses the newest matching local benchmark with three valid H.264
+runs per encoder for the chosen resolution and FPS. It favors 1% lows
+when they differ by more than about 5%, then lower median FPS loss.
+Without matching results it prefers NVIDIA when present. Restart after
+benchmarking or reselect Auto. The tray shows the active encoder.
+Radeon tries direct AMF input and retries with CPU color conversion on
+startup failure. Compatibility selects this path immediately. Encoding
+stays on the GPU. Conversion may cost CPU time, especially at 1080p60.
+Frame rate, resolution and bitrate never adapt to load.
+The recorder retries crashes and stalls. It can reuse complete segments
+for the same game and encoder for up to 30 seconds. Repeated still or dark
+samples and falling throughput trigger warnings. Static menus may trigger
+false alarms. A warning alone does not discard the recording.
+
+Reliability changes
 Settings submitted from an outdated Studio page are rejected. Reload and
 review the current choices before trying again. If your settings file
 is unreadable, audio defaults to off. Alt+F4 cannot be assigned.
@@ -56,7 +73,9 @@ H.264 is the default. Optional HEVC needs compatible hardware and playback
 software. Clips lists Replay150 MP4s in the selected folder. Trim creates
 a copy at nearby keyframes. Browser codec support varies. Use VLC if needed.
 Optional update checks contact GitHub once when enabled, on startup and
-daily. They notify about new stable releases. Installation stays manual.
+daily. Beta builds include beta releases. Choose Check for updates from
+the tray to download and verify Setup. Save your replay before confirming
+the restart. Existing clips, settings and sign-in preferences are retained.
 https://github.com/auezbekovvers123-source/Replay150/releases
 
 Hardware encoder
@@ -64,19 +83,19 @@ NVIDIA NVENC is selected by default. For Radeon, open the tray menu and
 choose Settings > Encoder > AMD Radeon (AMF) before starting your game.
 This choice persists across restarts and quality resets. On AMD you need
 a Radeon GPU with hardware H.264 encoding and a current driver with AMF.
-Both hardware paths need Windows testing. There is no CPU fallback.
+Both hardware paths need Windows testing. There is no software encoder.
 
 Settings
 Right-click Replay150 in the tray and open Settings. The checked options
 are saved automatically in %LOCALAPPDATA%\Replay150\settings.json.
 Save before changing capture settings. Only recording or buffer changes
 clear the buffer. Saved files and game registrations stay in place.
-Choose 540p through 1440p, 24 to 60 FPS, 2 to 20 Mbps, 15 seconds to
+Choose Source or 540p through 1440p, 24 to 60 FPS, 2 to 20 Mbps, 15 seconds to
 5 minutes, desktop audio off or 96 to 256 kbps, and cursor visibility.
 The clip size estimate excludes overhead. Higher bitrate and longer
 duration use more RAM. At 20 Mbps for 5 minutes, allow at least 760 MB
 plus overhead. Higher FPS and resolution can increase GPU load.
-Restore defaults returns to 720p30, 4 Mbps, 2:30, 128 kbps, cursor hidden.
+After confirmation, Restore defaults returns to 720p30, 4 Mbps, 2:30, 128 kbps, cursor hidden.
 
 First game
 Focus the actual game window and press Ctrl+Alt+F9 once. Dismiss
@@ -108,7 +127,7 @@ update GPU drivers and switch away then back. Some games block capture.
 
 Performance
 Default 1280x720 at 30 fps. Windows Graphics Capture scales on the GPU and
-passes D3D11 frames to NVENC or AMF. No CPU frame download fallback.
+uses D3D11 frames. AMD Compatibility downloads frames for conversion.
 Hybrid laptops may still copy across adapters. Default rates are 4 Mbps H.264
 and 128 kbps AAC. About 77 MB of payload for 150 seconds plus container,
 buffers and application resources. Check frame times and 1% lows with and

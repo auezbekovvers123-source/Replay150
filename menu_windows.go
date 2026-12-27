@@ -9,6 +9,10 @@ type edit func(*settings)
 
 func optionName(i, n int) string {
 	switch i {
+	case 0:
+		if n == 0 {
+			return "Source"
+		}
 	case 3:
 		return fmt.Sprintf("%d:%02d", n/60, n%60)
 	case 4:
@@ -57,7 +61,13 @@ func settingsMenu(cfg settings) (chan edit, func(settings)) {
 	estimate := root.AddSubMenuItem("Estimated clip size", "")
 	estimate.Disable()
 	reset := root.AddSubMenuItem("Restore defaults", "")
-	bind(reset, func(c *settings) { encoder := c.Encoder; *c = defaults; c.Encoder = encoder })
+	go func() {
+		for range reset.ClickedCh {
+			if ask("Restore recording defaults?\n\nThis enables desktop audio, including calls and notifications, and turns off the microphone. It also resets shortcuts, quality and the clips folder. Your encoder and saved clips stay unchanged.", 0x124) {
+				events <- func(c *settings) { encoder := c.Encoder; *c = defaults; c.Encoder = encoder }
+			}
+		}
+	}()
 	update := func(c settings) {
 		for _, fn := range refresh {
 			fn(c)
