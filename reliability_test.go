@@ -1,0 +1,158 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func ff(args ...string) *exec.Cmd { return exec.Command("ffmpeg", args...) }
+func synthetic(t *testing.T, r *ring, d int) {
+	a := r.captureArgs(defaults, 1)
+	cmd := ff("-v", "error", "-f", "lavfi", "-i", fmt.Sprintf("color=blue:s=160x90:r=30:d=%d", d), "-f", "lavfi", "-i", fmt.Sprintf("sine=duration=%d:sample_rate=48000", d), "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", "-g", "30", "-bf", "0", "-c:a", "aac", "-pat_period", "9999", "-f", "mpegts", "-muxdelay", "0", "-pes_payload_size", "0", "-mpegts_flags", "+initial_discontinuity", "-output_ts_offset", a[len(a)-2], "pipe:1")
+	cmd.Stderr = os.Stderr
+	b, e := cmd.Output()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = r.read(bytes.NewReader(b)); e != io.EOF {
+		t.Fatal(e)
+	}
+}
+func TestNoHeaderClip(t *testing.T) {
+	r := &ring{}
+	b := make([]byte, 188*4)
+	for n := 0; n < len(b); n += 188 {
+		b[n] = 71
+		b[n+1] = 64
+	}
+	b[1] = 0x40
+	b[2] = 17
+	r.read(bytes.NewReader(b))
+	if len(r.chunks) != 0 {
+		t.Fatal("false readiness")
+	}
+	path := filepath.Join(t.TempDir(), "bad.mp4")
+	if r.save(path, ff) == nil {
+		t.Fatal("empty success")
+	}
+	if _, e := os.Stat(strings.TrimSuffix(path, "mp4") + "ts"); !os.IsNotExist(e) {
+		t.Fatal(e)
+	}
+}
+func TestResumeQueue(t *testing.T) {
+	r := &ring{seconds: 15}
+	dir := t.TempDir()
+	jobs := make(chan saveJob, 3)
+	done := make(chan saveResult, 3)
+	for i := 1; i <= 3; i++ {
+		synthetic(t, r, 7)
+		path := filepath.Join(dir, fmt.Sprintf("%d.mp4", i))
+		jobs <- r.job(path, path, ff)
+	}
+	close(jobs)
+	go saveWorker(jobs, done)
+	for _, want := range []float64{6, 12, 15} {
+		res := <-done
+		if res.err != nil {
+			t.Fatal(res.err)
+		}
+		b, e := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=duration", "-of", "csv=p=0", res.name).Output()
+		times := strings.Fields(string(b))
+		t.Log(want, times)
+		if e != nil || len(times) != 2 {
+			t.Fatal(e)
+		}
+		for _, v := range times {
+			x, e := strconv.ParseFloat(v, 64)
+			if e != nil || x < want-.25 || x > want+.25 {
+				t.Fatal(v)
+			}
+		}
+		if b, e = ff("-v", "error", "-xerror", "-i", res.name, "-f", "null", "-").CombinedOutput(); e != nil {
+			t.Fatal(string(b))
+		}
+	}
+	if r.readers != 0 {
+		t.Fatal("leaked pin")
+	}
+}
+func TestConfigConflict(t *testing.T) {
+	current := defaults
+	current.Source = 1
+	stale := defaults
+	stale.FPS = 60
+	called := false
+	q := request{base: defaults, cfg: stale}
+	if q.commit(current, func(settings) error { called = true; return nil }) == nil || called {
+		t.Fatal("stale update accepted")
+	}
+	c := defaults
+	c.Notice = 0
+	c.SaveKey = 9
+	c.Folder = "test"
+	c.Updates = true
+	if c.recording() != defaults.recording() {
+		t.Fatal("needless reset")
+	}
+	c.SaveKey = 4
+	if c.valid() {
+		t.Fatal("reserved shortcut accepted")
+	}
+}
+
+func TestSampleAndAudio(t *testing.T) {
+	r := &ring{}
+	synthetic(t, r, 3)
+	if e := r.sample(ff); e != nil {
+		t.Fatal(e)
+	}
+	var sent int64
+	silence := make([]byte, 19200)
+	var out bytes.Buffer
+	for _, ms := range []time.Duration{10, 20, 250, 251, 500, 1000} {
+		if _, e := writePCM(&out, nil, silence, ms*time.Millisecond, &sent); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if sent != 48000 || out.Len() != 192000 {
+		t.Fatal(sent, out.Len())
+	}
+	if _, e := writePCM(&out, nil, silence, 4*time.Second, &sent); e == nil {
+		t.Fatal("sleep not detected")
+	}
+}
+
+func TestTwoHoursAccelerated(t *testing.T) {
+	// Reuse the same encoded GOP to exercise eviction, not GPU throughput.
+	tmp := &ring{}
+	synthetic(t, tmp, 2)
+	raw := tmp.chunks[0]
+	if len(raw) < 188 {
+		t.Fatal("no PAT")
+	}
+	stream := make([]io.Reader, 7201)
+	for i := range stream {
+		stream[i] = bytes.NewReader(raw)
+	}
+	for _, limit := range []int{0, 64_000_000} {
+		r := ring{limit: limit, seconds: 150, chunkBytes: 580000}
+		if r.read(io.MultiReader(stream...)) != io.EOF {
+			t.Fatal("stream")
+		}
+		if r.completed != 7200 || limit == 0 && len(r.chunks) != 150 || limit > 0 && r.allocated > limit {
+			t.Fatal(r.completed, len(r.chunks), r.allocated)
+		}
+		t.Logf("segments=%d retained=%d capacity=%d", r.completed, len(r.chunks), r.allocated)
+		for i := range stream {
+			stream[i] = bytes.NewReader(raw)
+		}
+	}
+}

@@ -1,0 +1,141 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"strconv"
+)
+
+type settings struct {
+	BufferMB                                                                                             int
+	Updates                                                                                              bool
+	Height, FPS, Mbps, Seconds, AudioKbps, Cursor, Encoder, Codec, Source, Mic, Notice, SaveKey, GameKey int
+	Folder                                                                                               string
+}
+
+var defaults = settings{Height: 720, FPS: 30, Mbps: 4, Seconds: 150, AudioKbps: 128, Notice: 1, SaveKey: 10, GameKey: 9}
+var choices = [][]int{{540, 720, 900, 1080, 1440}, {24, 30, 45, 60}, {2, 4, 6, 8, 12, 16, 20}, {15, 30, 60, 90, 120, 150, 180, 300}, {0, 96, 128, 192, 256}, {0, 1}, {0, 1}}
+
+func (c *settings) fields() []*int {
+	return []*int{&c.Height, &c.FPS, &c.Mbps, &c.Seconds, &c.AudioKbps, &c.Cursor, &c.Encoder}
+}
+func (c settings) valid() bool {
+	if c.BufferMB != 0 && c.BufferMB != 128 && c.BufferMB != 256 && c.BufferMB != 512 && c.BufferMB != 1024 {
+		return false
+	}
+	if c.Codec < 0 || c.Codec > 1 || c.Source < 0 || c.Source > 1 || c.Mic < 0 || c.Mic > 1 || c.Notice < 0 || c.Notice > 2 || c.SaveKey == 4 || c.SaveKey < 1 || c.SaveKey > 12 || c.GameKey < 1 || c.GameKey > 12 {
+		return false
+	}
+	for i, v := range c.fields() {
+		found := false
+		for _, n := range choices[i] {
+			if n == *v {
+				found = true
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+func loadSettings(path string) settings {
+	c := defaults
+	b, e := os.ReadFile(path)
+	if os.IsNotExist(e) {
+		return defaults
+	}
+	if e == nil && json.Unmarshal(b, &c) == nil {
+		if c.SaveKey == 4 {
+			c.SaveKey = 10
+		}
+		if c.valid() {
+			return c
+		}
+	}
+	// An unreadable preferences file must never turn desktop audio on.
+	c = defaults
+	c.AudioKbps = 0
+	return c
+	return c
+}
+func (c settings) store(path string) error {
+	b, e := json.MarshalIndent(c, "", "  ")
+	if e != nil {
+		return e
+	}
+	if e = os.WriteFile(path+".tmp", b, 0600); e != nil {
+		return e
+	}
+	return os.Rename(path+".tmp", path)
+}
+func (c settings) bytesPerSecond() int { return (c.Mbps*1000 + c.AudioKbps*(1+c.Mic)) * 125 }
+
+const radeon = 1
+
+var encoderNames = []string{"NVIDIA NVENC", "AMD Radeon (AMF)"}
+
+func (c settings) args(hwnd uintptr) []string {
+	filter := fmt.Sprintf("gfxcapture=hwnd=%d:max_framerate=%d:width=%d:height=%d:resize_mode=scale_aspect:capture_cursor=%d,setpts=PTS-STARTPTS,fps=%d", hwnd, c.FPS, c.Height*16/9, c.Height, c.Cursor, c.FPS)
+	vendor := "0x10de"
+	if c.Encoder == radeon {
+		vendor = "0x1002"
+		filter += ",scale_d3d11=format=nv12"
+	}
+	filter += "[v]"
+	dual := c.Mic == 1 && c.AudioKbps > 0
+	if dual {
+		filter += ";[0:a]asplit=2[x][y];[x]pan=stereo|c0=c0|c1=c1[game];[y]pan=stereo|c0=c2|c1=c3[mic]"
+	}
+	a := []string{"-hide_banner", "-init_hw_device", "d3d11va=gpu:,vendor_id=" + vendor, "-filter_hw_device", "gpu", "-loglevel", "error", "-nostdin"}
+	if c.AudioKbps > 0 {
+		a = append(a, "-analyzeduration", "1", "-probesize", "32", "-f", "s16le", "-ar", "48000", "-ac", strconv.Itoa(2+2*c.Mic), "-i", "pipe:0")
+	}
+	a = append(a, "-filter_complex", filter, "-map", "[v]")
+	if c.AudioKbps > 0 {
+		if dual {
+			a = append(a, "-map", "[game]", "-map", "[mic]")
+		} else {
+			a = append(a, "-map", "0:a")
+		}
+		a = append(a, "-c:a", "aac", "-b:a", strconv.Itoa(c.AudioKbps)+"k")
+	}
+	rate := strconv.Itoa(c.Mbps) + "M"
+	if c.Encoder == radeon {
+		a = append(a, "-c:v", "h264_amf", "-usage", "lowlatency", "-quality", "speed")
+	} else {
+		a = append(a, "-c:v", "h264_nvenc", "-preset", "p2", "-tune", "ll")
+	}
+	a = append(a, "-rc", "cbr", "-b:v", rate, "-maxrate", rate, "-bufsize", rate, "-g", strconv.Itoa(c.FPS), "-bf", "0")
+	if c.Codec == 1 {
+		for i, v := range a {
+			if v == "h264_nvenc" {
+				a[i] = "hevc_nvenc"
+			}
+			if v == "h264_amf" {
+				a[i] = "hevc_amf"
+			}
+		}
+	}
+	if c.Encoder != radeon {
+		a = append(a, "-no-scenecut", "1")
+	}
+	return append(a, "-pat_period", "9999", "-f", "mpegts", "pipe:1")
+}
+
+// This build is 2.1.0 beta, so the stable 2.1.0 release is newer.
+func newer(tag string) bool {
+	var major, minor, patch int
+	n, _ := fmt.Sscanf(tag, "v%d.%d.%d", &major, &minor, &patch)
+	return n == 3 && (major > 2 || major == 2 && minor >= 1) && minor >= 0 && patch >= 0 && tag == fmt.Sprintf("v%d.%d.%d", major, minor, patch)
+}
+
+func (c settings) recording() settings {
+	c.Folder = ""
+	c.SaveKey = 0
+	c.GameKey = 0
+	c.Notice = 0
+	c.Updates = false
+	return c
+}

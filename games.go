@@ -13,13 +13,7 @@ var selectGame = make(chan string, 1)
 var foreground = user.NewProc("GetForegroundWindow")
 var getPID = user.NewProc("GetWindowThreadProcessId")
 var query = kernel.NewProc("QueryFullProcessImageNameW")
-var power = kernel.NewProc("GetSystemPowerStatus")
 
-func plugged() bool {
-	var status [12]byte
-	r, _, _ := power.Call(uintptr(unsafe.Pointer(&status)))
-	return r != 0 && status[0] == 1
-}
 func current() (uintptr, string) {
 	h, _, _ := foreground.Call()
 	if h == 0 {

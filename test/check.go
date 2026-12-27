@@ -1,9 +1,12 @@
+//go:build ignore
+
 package main
 
 import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 )
 
 func main() {
@@ -15,7 +18,7 @@ func main() {
 	if r.read(f) != io.EOF || len(r.chunks) != 150 {
 		panic("buffer")
 	}
-	if e = r.save(os.Args[2]); e != nil {
+	if e = r.save(os.Args[2], func(args ...string) *exec.Cmd { return exec.Command("ffmpeg", args...) }); e != nil {
 		panic(e)
 	}
 	fmt.Println("saved", len(r.chunks))

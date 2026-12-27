@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/getlantern/systray"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,41 +54,16 @@ var live []byte
 var idle []byte
 var engine = join(home, "ffmpeg.exe")
 var clips = join(os.Getenv("USERPROFILE"), "Videos", "Replay150")
-var hot = make(chan bool, 1)
+var hot = make(chan bool, 4)
 
-func keys() {
-	runtime.LockOSThread()
-	r, _, _ := user.NewProc("RegisterHotKey").Call(0, 1, 0x4001, 0x79)
-	if r == 0 {
-		ask("Alt+F10 unavailable. Disable NVIDIA Instant Replay and restart Replay150. Tray saving still works.", 48)
-		return
-	}
-	r, _, _ = user.NewProc("RegisterHotKey").Call(0, 2, 0x4003, 0x78)
-	if r == 0 {
-		go ask("Ctrl+Alt+F9 is in use. Release the shortcut and restart Replay150 to select games.", 48)
-	}
-	var msg [6]uintptr
-	for {
-		r, _, _ := user.NewProc("GetMessageW").Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
-		if int32(r) <= 0 {
-			return
-		}
-		if msg[1]&0xffffffff == 0x312 {
-			if msg[2] == 2 {
-				_, name := current()
-				select {
-				case selectGame <- name:
-				default:
-				}
-				continue
-			}
-			select {
-			case hot <- true:
-			default:
-			}
-		}
+func requestSave() {
+	select {
+	case hot <- true:
+	default:
+		systray.Notify("Replay queue full", "Wait for a save to finish and try again.", false)
 	}
 }
+
 func main() {
 	_, _, e := kernel.NewProc("CreateMutexW").Call(0, 0, uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("Local\\Replay150Solo"))))
 	if e == syscall.Errno(183) {
@@ -97,7 +73,7 @@ func main() {
 	exe, err := os.Executable()
 	check(err)
 	if exe != installed {
-		if !ask("Install Replay150 and start automatically at every sign-in?\n\nIn each game press Ctrl+Alt+F9 once to remember its executable. While plugged in, its focused window and ALL desktop audio are buffered in RAM. No microphone. Alt+F10 saves to Videos\\Replay150.\n\nUse the tray to pause, quit or disable startup.", 36) {
+		if !ask("Install Replay150 and start automatically at every sign-in?\n\nIn each game press Ctrl+Alt+F9 once to remember its executable. On battery or AC, focused games are buffered in RAM. Defaults include all desktop sound, mic off and Alt+F10 to save. Updates keep existing settings.\n\nRadeon users should select Settings > Encoder > AMD Radeon (AMF) in the tray.", 36) {
 			return
 		}
 		check(os.MkdirAll(home, 0755))
@@ -113,22 +89,34 @@ func main() {
 		check(startup(true))
 	}
 	check(os.MkdirAll(clips, 0755))
-	go keys()
+
 	systray.Run(ready, func() {})
 }
 
 type session struct {
-	ring
-	c     *exec.Cmd
-	done  chan bool
-	muted chan bool
-	quiet bool
+	*ring
+	game              string
+	baseline          int64
+	probe             chan error
+	verified, probing bool
+	checkAfter        time.Time
+	c                 *exec.Cmd
+	done              chan bool
+	muted             chan bool
+	quiet             bool
 }
 
-func begin(hwnd uintptr) *session {
-	s := &session{done: make(chan bool), muted: make(chan bool, 1)}
-	filter := fmt.Sprintf("gfxcapture=hwnd=%d:max_framerate=30:width=1280:height=720:resize_mode=scale_aspect:capture_cursor=0,setpts=PTS-STARTPTS,fps=30", hwnd)
-	c := exec.Command(engine, "-hide_banner", "-init_hw_device", "d3d11va=nv:,vendor_id=0x10de", "-filter_hw_device", "nv", "-loglevel", "error", "-nostdin", "-thread_queue_size", "32", "-analyzeduration", "1", "-probesize", "32", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0", "-filter_complex", filter+"[v]", "-map", "[v]", "-map", "0:a", "-c:v", "h264_nvenc", "-preset", "p2", "-tune", "ll", "-rc", "cbr", "-b:v", "4M", "-maxrate", "4M", "-bufsize", "4M", "-g", "30", "-bf", "0", "-no-scenecut", "1", "-c:a", "aac", "-b:a", "128k", "-pat_period", "9999", "-f", "mpegts", "pipe:1")
+func begin(hwnd uintptr, cfg settings, game string, history *ring) *session {
+	s := &session{done: make(chan bool), muted: make(chan bool, 2)}
+	s.game = game
+	s.probe = make(chan error, 1)
+	if history == nil {
+		history = &ring{limit: cfg.BufferMB * 1000000, seconds: cfg.Seconds, chunkBytes: cfg.bytesPerSecond() * 9 / 8}
+	}
+	s.ring = history
+	_, _, s.baseline, _ = history.stats()
+
+	c := exec.Command(engine, history.captureArgs(cfg, hwnd)...)
 	c.Dir = home
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	s.c = c
@@ -136,12 +124,33 @@ func begin(hwnd uintptr) *session {
 	check(e)
 	defer log.Close()
 	c.Stderr = log
-	in, e := c.StdinPipe()
-	check(e)
+	var in io.WriteCloser
+	if cfg.AudioKbps > 0 {
+		in, e = c.StdinPipe()
+		check(e)
+	}
 	out, e := c.StdoutPipe()
 	check(e)
-	check(c.Start())
-	go audio(in, s.muted)
+	if e = c.Start(); e != nil {
+		fmt.Fprintln(log, e)
+		if in != nil {
+			in.Close()
+		}
+		out.Close()
+		close(s.done)
+		return s
+	}
+	if handle, err := syscall.OpenProcess(0x200, false, uint32(c.Process.Pid)); err == nil {
+		kernel.NewProc("SetPriorityClass").Call(uintptr(handle), 0x4000)
+		syscall.CloseHandle(handle)
+	}
+	if in != nil {
+		go func() {
+			feedAudio(in, s.muted, hwnd, cfg)
+			// A lost PCM clock must not leave a live stream with an ended audio track.
+			c.Process.Kill()
+		}()
+	}
 	go func() { s.read(out); c.Process.Kill(); c.Wait(); close(s.done) }()
 	return s
 }
@@ -149,9 +158,29 @@ func ready() {
 	systray.SetIcon(idle)
 	state := systray.AddMenuItem("Starting capture...", "")
 	state.Disable()
+	last := systray.AddMenuItem("No save requested", "")
+	last.Disable()
+	var lastGame, lastProblem string
+	var started time.Time
+	openStudio := systray.AddMenuItem("Open Replay150 Studio", "")
 	save := systray.AddMenuItem("Save replay     Alt+F10", "")
 	folder := systray.AddMenuItem("Open clips", "")
 	pause := systray.AddMenuItem("Pause and clear buffer", "")
+	settingsPath := join(home, "settings.json")
+	cfg := loadSettings(settingsPath)
+	go keys(cfg)
+	if cfg.Updates {
+		go checkUpdates()
+	}
+	daily := time.NewTicker(24 * time.Hour)
+	defer daily.Stop()
+	saveTitle := func() string { return fmt.Sprintf("Save replay     Alt+F%d", cfg.SaveKey) }
+	save.SetTitle(saveTitle())
+	changes, updateMenu := settingsMenu(cfg)
+	var retry time.Time
+	var attempts int
+	var panel string
+	var opened time.Time
 	auto := cmd("reg", "query", key, "/v", "Replay150").Run() == nil
 	toggle := systray.AddMenuItemCheckbox("Start at sign-in", "", auto)
 	logs := systray.AddMenuItem("Open app folder and log", "")
@@ -167,7 +196,9 @@ func ready() {
 	previous := ""
 	stop := func() {
 		if s != nil {
-			s.c.Process.Kill()
+			if s.c.Process != nil {
+				s.c.Process.Kill()
+			}
 			<-s.done
 			s = nil
 		}
@@ -175,31 +206,127 @@ func ready() {
 	defer stop()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	busy := false
-	result := make(chan error, 1)
+	pending := 0
+	jobs := make(chan saveJob, 3)
+	result := make(chan saveResult, 3)
+	go saveWorker(jobs, result)
+	defer close(jobs)
+	var lastStamp time.Time
+	finish := func(res saveResult) {
+		pending--
+		if pending == 0 {
+			save.SetTitle(saveTitle())
+		} else {
+			save.SetTitle(fmt.Sprintf("Saving %d clips...", pending))
+		}
+		if res.err != nil {
+			last.SetTitle("Save failed")
+			go ask(res.err.Error(), 16)
+			return
+		}
+		last.SetTitle(fmt.Sprintf("Saved %s in %.1fs", res.name, res.elapsed.Seconds()))
+		if cfg.Notice != 0 {
+			systray.Notify("Replay saved", res.name, cfg.Notice == 2)
+		}
+	}
 	active := false
+	setConfig := func(next settings) error {
+		if cfg == next {
+			return nil
+		}
+		if err := os.MkdirAll(clipFolder(next), 0755); err != nil {
+			return err
+		}
+		rebind := next.SaveKey != cfg.SaveKey || next.GameKey != cfg.GameKey
+		if rebind {
+			if err := updateKeys(next); err != nil {
+				return err
+			}
+		}
+		if err := next.store(settingsPath); err != nil {
+			if rebind {
+				if rollback := updateKeys(cfg); rollback != nil {
+					return fmt.Errorf("%v. Shortcut rollback failed: %v", err, rollback)
+				}
+			}
+			return err
+		}
+		reset := cfg.recording() != next.recording()
+		if next.Updates && !cfg.Updates {
+			go checkUpdates()
+		}
+		cfg = next
+		save.SetTitle(saveTitle())
+		updateMenu(cfg)
+		if !reset {
+			return nil
+		}
+		recent = nil
+		stop()
+		target = 0
+		failed = 0
+		attempts = 0
+		lastProblem = ""
+		return nil
+	}
 	for {
 		select {
+		case <-daily.C:
+			if cfg.Updates {
+				go checkUpdates()
+			}
+		case <-openStudio.ClickedCh:
+			if panel == "" || time.Since(opened) > 2*time.Minute {
+				url, err := studio()
+				if err != nil {
+					go ask(err.Error(), 16)
+					continue
+				}
+				panel = url
+				opened = time.Now()
+			}
+			exec.Command(join(os.Getenv("SystemRoot"), "explorer.exe"), panel).Start()
+		case q := <-apply:
+			q.reply <- q.commit(cfg, setConfig)
+		case change := <-changes:
+			next := cfg
+			change(&next)
+			if next.AudioKbps == 0 {
+				next.Mic = 0
+			}
+			if err := setConfig(next); err != nil {
+				go ask(err.Error(), 16)
+			}
 		case <-tick.C:
-			label := "Waiting for game | Ctrl+Alt+F9"
+			label := fmt.Sprintf("Add a game with Ctrl+Alt+F%d", cfg.GameKey)
+			if len(games) > 0 {
+				label = "Return to a remembered game"
+			}
 			var h uintptr
+			var game string
 			switch {
 			case paused:
 				label = "Paused"
-			case !plugged():
-				label = "Paused | AC power required"
 			default:
 				if len(games) > 0 {
 					win, path := current()
 					if games[path] {
 						h = win
+						game = path
+						lastGame = filepath.Base(path)
 					}
 				}
 			}
-			if h != target {
+			if h != target || (s != nil && game != s.game) {
+				attempts = 0
 				if s != nil {
-					recent = s
-					expires = time.Now().Add(30 * time.Second)
+					if s.buffered() > 0 {
+						recent = s
+						expires = time.Now().Add(30 * time.Second)
+						lastProblem = ""
+					} else {
+						lastProblem = "No video received from " + lastGame
+					}
 				}
 				stop()
 				target = h
@@ -209,9 +336,17 @@ func ready() {
 				recent = nil
 				runtime.GC()
 			}
+			if failed != 0 && attempts <= 3 && time.Now().After(retry) {
+				failed = 0
+			}
 			if h != 0 && s == nil && failed != h {
+				started = time.Now()
+				var history *ring
+				if recent != nil && recent.game == game {
+					history = recent.ring
+				}
 				recent = nil
-				s = begin(h)
+				s = begin(h, cfg, game, history)
 			}
 			ok := false
 			if s != nil {
@@ -223,22 +358,81 @@ func ready() {
 				select {
 				case <-s.done:
 					failed = h
+					attempts++
+					retry = time.Now().Add(time.Duration(2*attempts) * time.Second)
+					lastProblem = "Capture failed | see capture.log"
+					if s.buffered() > 0 {
+						recent = s
+						expires = time.Now().Add(30 * time.Second)
+					}
 					s = nil
 				default:
 					s.Lock()
-					ok = len(s.chunks) > 0 && time.Since(s.last) < 5*time.Second
+					ok = s.completed > s.baseline && time.Since(s.last) < 5*time.Second
 					s.Unlock()
 					label = "Waiting for game frames..."
+					if !ok && time.Since(started) > 10*time.Second {
+						label = "No frames | try borderless window"
+						if time.Since(started) > 20*time.Second {
+							if s.c.Process != nil {
+								s.c.Process.Kill()
+							}
+						}
+					}
+					if ok && !s.verified {
+						select {
+						case err := <-s.probe:
+							s.probing = false
+							if err != nil {
+								s.checkAfter = time.Now().Add(10 * time.Second)
+							} else {
+								s.verified = true
+							}
+						default:
+						}
+						if !s.verified {
+							ok = false
+							label = "Checking first video frame..."
+							if time.Now().Before(s.checkAfter) {
+								label = "Dark or unreadable video | checking again"
+							} else if !s.probing {
+								s.probing = true
+								go func(x *session) { x.probe <- x.sample(remuxCommand) }(s)
+							}
+						}
+					}
 					if ok {
-						label = "Game + desktop audio | 720p30"
+						if time.Since(started) > 30*time.Second {
+							attempts = 0
+						}
+						recent = nil
+						lastProblem = ""
+						label = fmt.Sprintf("Game + audio | %dp %d FPS", cfg.Height, cfg.FPS)
+						if cfg.AudioKbps == 0 {
+							label = fmt.Sprintf("Game only | %dp %d FPS", cfg.Height, cfg.FPS)
+						}
 						if s.quiet {
-							label = "Game only | audio unavailable"
+							label = "Audio source unavailable"
 						}
 					}
 				}
 			}
 			if failed != 0 {
-				label = "Capture failed | see capture.log"
+				label = encoderNames[cfg.Encoder] + " failed | see capture.log"
+				if attempts <= 3 {
+					label = fmt.Sprintf("Retrying capture (%d/3)", attempts)
+				}
+			}
+			if h == 0 && !paused {
+				if lastProblem != "" {
+					label = lastProblem
+				}
+				if recent != nil {
+					label = fmt.Sprintf("Game unfocused | %d s ready to save", recent.buffered())
+				}
+			}
+			if ok {
+				label += " | " + s.summary()
 			}
 			if active != ok {
 				if ok {
@@ -248,6 +442,7 @@ func ready() {
 				}
 				active = ok
 			}
+			studioStatus.Store(label)
 			if label != previous {
 				state.SetTitle(label)
 				systray.SetTooltip("Replay150 | " + label)
@@ -259,15 +454,23 @@ func ready() {
 				continue
 			}
 			if games[path] {
+				if recent != nil && recent.game == path {
+					recent = nil
+				}
+				if s != nil && s.game == path {
+					stop()
+					target = 0
+				}
 				delete(games, path)
 				go ask("Removed "+filepath.Base(path), 64)
 			} else {
 				games[path] = true
-				go ask("Remembered "+filepath.Base(path)+". Return to the game to start buffering on AC power.", 64)
+				go ask("Remembered "+filepath.Base(path)+". Return to the game to start buffering.", 64)
 			}
 			data, _ := json.Marshal(games)
 			check(os.WriteFile(gamesFile, data, 0600))
 		case <-forget.ClickedCh:
+			lastProblem = ""
 			games = map[string]bool{}
 			check(os.WriteFile(gamesFile, []byte("{}"), 0600))
 			stop()
@@ -278,6 +481,7 @@ func ready() {
 		case <-pause.ClickedCh:
 			paused = !paused
 			if paused {
+				lastProblem = ""
 				stop()
 				target = 0
 				failed = 0
@@ -299,37 +503,57 @@ func ready() {
 				toggle.Uncheck()
 			}
 		case <-folder.ClickedCh:
-			exec.Command(join(os.Getenv("SystemRoot"), "explorer.exe"), clips).Start()
+			exec.Command(join(os.Getenv("SystemRoot"), "explorer.exe"), clipFolder(cfg)).Start()
 		case <-logs.ClickedCh:
 			exec.Command(join(os.Getenv("SystemRoot"), "explorer.exe"), home).Start()
 		case <-save.ClickedCh:
-			select {
-			case hot <- true:
-			default:
-			}
+			requestSave()
 		case <-hot:
 			a := s
-			if a == nil {
+			if a == nil || a.buffered() == 0 {
 				a = recent
 			}
-			if a != nil && !busy {
-				busy = true
-				save.SetTitle("Saving...")
-				go func(a *session) { result <- a.save(join(clips, time.Now().Format("2006-01-02 15-04-05.000")+".ts")) }(a)
+			if pending >= 3 {
+				systray.Notify("Replay queue full", "Three saves in progress. Try again shortly.", false)
+				last.SetTitle("Save skipped | queue full")
+				continue
 			}
-		case err := <-result:
-			busy = false
-			save.SetTitle("Save replay     Alt+F10")
-			if err != nil {
-				go ask(err.Error(), 16)
+			if a == nil {
+				msg := "No replay available. " + previous
+				last.SetTitle("Save failed | " + previous)
+				go ask(msg+"\n\nKeep the game focused for 15 seconds. For Valorant try Windowed Fullscreen. Check capture.log in the app folder if this continues.", 48)
+				continue
 			}
+			stamp := time.Now().Truncate(time.Millisecond)
+			if !stamp.After(lastStamp) {
+				stamp = lastStamp.Add(time.Millisecond)
+			}
+			lastStamp = stamp
+			filename := stamp.Format("2006-01-02 15-04-05.000") + ".mp4"
+			pending++
+			jobs <- a.job(filename, join(clipFolder(cfg), filename), remuxCommand)
+			save.SetTitle(fmt.Sprintf("Saving %d...", pending))
+		case res := <-result:
+			finish(res)
 		case <-quit.ClickedCh:
-			if busy {
-				<-result
-			}
 			stop()
+			for pending > 0 {
+				finish(<-result)
+			}
 			systray.Quit()
 			return
 		}
 	}
+}
+
+func (s *session) buffered() int {
+	s.Lock()
+	defer s.Unlock()
+	return len(s.chunks)
+}
+
+func remuxCommand(args ...string) *exec.Cmd {
+	c := exec.Command(engine, args...)
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	return c
 }

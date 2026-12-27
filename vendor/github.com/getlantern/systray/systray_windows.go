@@ -111,7 +111,7 @@ type notifyIconData struct {
 	Tip                        [128]uint16
 	State, StateMask           uint32
 	Info                       [256]uint16
-	Timeout, Version           uint32
+	Timeout           uint32
 	InfoTitle                  [64]uint16
 	InfoFlags                  uint32
 	GuidItem                   windows.GUID
@@ -941,4 +941,18 @@ func hideMenuItem(item *MenuItem) {
 
 func showMenuItem(item *MenuItem) {
 	addOrUpdateMenuItem(item)
+}
+
+// Notify requests a non-activating notification on the existing tray icon.
+func Notify(title, body string,silent bool) {
+ wt.muNID.Lock()
+ defer wt.muNID.Unlock()
+ if wt.nid==nil{return}
+ n:=*wt.nid
+ n.Flags=16
+ n.InfoFlags=1
+ if silent{n.InfoFlags|=16}
+ t,_:=windows.UTF16FromString(title);b,_:=windows.UTF16FromString(body)
+ copy(n.InfoTitle[:],t);copy(n.Info[:],b)
+ n.modify()
 }

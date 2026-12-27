@@ -1,0 +1,26 @@
+name: Bug report
+description: Report a problem with installation, recording, saving or Studio.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Include the game, shortcuts and tray status where relevant.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Replay150 version, Windows build, GPU and encoder
+  - type: textarea
+    id: errors
+    attributes:
+      label: Relevant error messages
+      description: This report is public. Remove usernames, private paths and tokens. Do not upload full logs or personal recordings.

@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Replay150 Studio 2.1</title>
+<style>
+@font-face{font-family:Geist;src:url(geist.woff2) format('woff2');font-weight:100 900;font-display:swap}
+:root{color-scheme:dark;--bg:#151618;--rail:#101113;--text:#f3f4f4;--soft:#a5a8ae;--accent:#80e4bc;--surface:#232528;--line:#303236;--hover:#2c2e31}
+*{box-sizing:border-box}
+body{margin:0;font:400 14px/1.5 Geist,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+button,input,select{font:inherit;color:inherit;min-width:0}
+button,select,input[type=range]{cursor:pointer}
+button{background:none;border:0;font-weight:500;border-radius:8px;display:inline-flex;gap:8px;align-items:center;justify-content:center;padding:0 16px;min-height:40px;transition:background-color .14s,color .14s}
+button:hover:not(:disabled),select:hover:not(:disabled){background-color:var(--hover);color:white}
+button:disabled,input:disabled,select:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+svg{height:20px;width:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+aside{position:fixed;inset:0 auto 0 0;width:236px;background:var(--rail);display:flex;flex-direction:column;padding:32px 20px;overflow:auto}
+.brand{display:flex;gap:12px;align-items:center;padding:0 8px;letter-spacing:-.7px;font-size:18px;white-space:nowrap;font-weight:650}
+.brand svg{width:28px;height:28px;color:var(--accent);stroke-width:2.2}
+.brand span{font-weight:430;color:var(--soft)}
+nav{margin-top:48px;display:grid;gap:4px}
+nav button{height:44px;color:var(--soft);justify-content:flex-start;gap:12px;padding:0 12px}
+nav button[aria-current=true]{background:#26292b;color:var(--text)}
+nav button[aria-current=true] svg{color:var(--accent)}
+nav button:last-child{margin-top:20px}
+.shortcuts{margin-top:auto;padding:36px 12px 0;display:grid;gap:12px;color:var(--soft);font-size:12px}
+.shortcuts div,.row,header,footer,.title{display:flex;align-items:center;justify-content:space-between;gap:12px}
+kbd{font:500 12px Geist,'Segoe UI',sans-serif;color:#dbdddf;background:#222326;padding:4px 8px;border-radius:6px;white-space:nowrap}
+main{margin-left:236px;padding:0 clamp(28px,6vw,100px)}
+.wrap{max-width:816px;margin:auto;min-height:100vh;display:flex;flex-direction:column}
+header{padding:36px 0 32px;flex-wrap:wrap}
+h1,h2,p{margin:0}
+h1{font-size:28px;letter-spacing:-.9px;line-height:1.3;font-weight:600}
+h2{font-size:18px;letter-spacing:-.4px;font-weight:600;margin-bottom:16px}
+#status{font-size:13px;color:var(--soft);display:flex;align-items:center;gap:8px}
+#status:before{content:'';width:8px;height:8px;flex:none;background:currentColor;border-radius:50%}
+#status[data-live=true]:before{color:var(--accent)}
+section{padding-bottom:32px}
+.group{margin-top:36px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px 24px}
+label{display:grid;gap:8px;color:#c8cbd0;min-width:0;font-weight:450}
+input:not([type=range]),select{width:100%;height:44px;border:1px solid #35373b;border-radius:8px;background:var(--surface);padding:0 12px;color:var(--text)}
+select{appearance:none;padding-right:36px}
+label:has(select){position:relative}
+label:has(select):after{position:absolute;bottom:20px;right:18px;width:6px;height:6px;border-right:1.5px solid #bcbfc5;border-bottom:1.5px solid #bcbfc5;transform:rotate(45deg);content:'';pointer-events:none}
+.wide{grid-column:1/-1}
+p,.muted{color:var(--soft);font-size:13px}
+p{margin-top:12px;line-height:1.6;overflow-wrap:anywhere}
+#length{font-size:40px;line-height:1.2;letter-spacing:-1.6px;font-weight:520}
+#size{font-size:14px;color:var(--soft)}
+#size strong{font-weight:550;color:var(--text)}
+.time{align-items:baseline}
+.ruler{position:relative;margin:20px 0 0;height:72px;--pos:50%}
+#ticks{height:28px;display:flex;align-items:end;justify-content:space-between}
+#ticks i{display:block;width:1px;height:10px;background:#555960}
+#ticks .major{height:22px}
+#ticks .lit{background:var(--accent)}
+.track{height:3px;background:#404348;margin-top:4px}
+#fill{height:100%;width:var(--pos);background:var(--accent)}
+#handle{position:absolute;left:var(--pos);top:0;height:40px;width:4px;border-radius:2px;transform:translateX(-50%);background:var(--accent)}
+#handle:before{content:'';position:absolute;top:-2px;left:-4px;background:inherit;width:12px;height:8px;border-radius:3px}
+#Seconds{appearance:none;position:absolute;inset:-4px 0 0;margin:0;width:100%;height:44px;background:transparent}
+#Seconds::-webkit-slider-thumb{appearance:none;width:1px;height:44px;background:transparent}
+#Seconds::-moz-range-thumb{opacity:0}
+#marks{position:relative}
+#marks button{position:absolute;top:4px;transform:translateX(-50%);padding:0;min-height:32px;min-width:36px;font-size:12px;color:var(--soft)}
+#marks button:first-child{transform:none;justify-content:flex-start}
+#marks button:last-child{transform:translateX(-100%);justify-content:flex-end}
+#marks button[aria-pressed=true]{color:var(--accent)}
+.presets{display:flex;gap:8px;flex-wrap:wrap}
+.presets button{color:#c0c3c8;background:var(--surface);flex:1;padding:0 8px;min-height:44px}
+.presets button[aria-pressed=true]{color:var(--accent);background:#20332e;outline:1px solid #447965;outline-offset:-1px}
+#video{margin-top:20px}
+footer{margin-top:auto;padding:16px 0 24px;background:var(--bg)}
+#note{font-size:13px;color:var(--soft)}
+.actions{display:flex;gap:8px;flex-shrink:0;margin-left:auto}
+.primary{background:var(--accent);color:#10231c;font-weight:600}
+button.primary:hover:not(:disabled){background:#a5f2d4;color:#11271d}
+.primary:disabled{background:var(--surface);opacity:1;color:#91969f}
+#library{display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px;margin-top:24px}
+#items{overflow:auto;max-height:60vh;display:flex;flex-direction:column;gap:4px}
+#items button{display:grid;text-align:left;justify-content:start;gap:0;padding:12px;flex-shrink:0}
+#items button[aria-pressed=true]{background:var(--surface);color:var(--accent)}
+video{width:100%;display:block;aspect-ratio:16/9;background:#090a0b;border-radius:8px}
+#trimrow{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:20px 0}
+#trimrow label{flex:1;min-width:88px}
+#trimrow button{height:44px}
+#msg{color:var(--accent)}
+@media(max-width:900px){aside{width:196px;padding:24px 12px}.brand{font-size:18px;gap:8px}.brand svg{width:24px}.shortcuts{padding:24px 0 0}main{margin-left:196px;padding:0 24px}.grid{gap:16px}#library{grid-template-columns:1fr}#items{flex-direction:row;max-height:100px}}
+@media(max-width:720px){aside{position:static;width:auto;padding:16px 12px 8px}.shortcuts{display:none}nav{margin-top:16px;display:flex;overflow:auto}nav button{padding:0 12px;flex-shrink:0;height:40px}nav button:last-child{margin:0}nav svg{display:none}main{margin:0;padding:0 20px}.wrap{min-height:auto}header{padding:24px 0}h1{font-size:24px}.group{margin-top:28px}#length{font-size:32px}#size{font-size:12px}.presets button{font-size:13px;gap:4px}.presets svg{display:none}.grid{gap:16px 12px}footer{flex-wrap:wrap;padding:12px 0}.actions button{min-height:44px}.ruler{margin-top:12px}#marks button{font-size:11px;min-width:28px}#marks button:nth-child(2){display:none}#marks button:nth-child(7){display:none}}
+@media(max-width:480px){.grid{grid-template-columns:1fr}#status{width:100%}#marks button:nth-child(4){display:none}.presets button{min-width:88px}}
+#Seconds:focus-visible{outline:none}
+.ruler:has(#Seconds:focus-visible) #handle{outline:2px solid white;outline-offset:4px}
+@media(min-width:721px) and (max-height:880px){header{padding:24px 0}.group{margin-top:24px}section{padding-bottom:16px}footer{padding:12px 0 20px}.grid{row-gap:16px}}
+@media(min-width:721px) and (max-width:900px){.brand{font-size:16px;padding:0 4px}}
+@media(max-width:480px){#marks button[aria-pressed=true]{display:flex}#marks:has(button:nth-child(2)[aria-pressed=true]) button:first-child,#marks:has(button:nth-child(7)[aria-pressed=true]) button:last-child{visibility:hidden}}
+</style>
+<aside>
+<div class="brand"><svg viewBox="0 0 32 32"><path d="M4 12a12.5 12.5 0 1 1 0 8M3 4v9h9"/><path fill="currentColor" stroke="none" d="M13 10l9 6-9 6z"/></svg><div>Replay150 <span>Studio</span></div></div>
+<nav aria-label="Studio"></nav>
+<div class="shortcuts"><div>Save clip <kbd id="saveKey">Alt + F10</kbd></div><div>Set game <kbd id="gameKey">Ctrl + Alt + F9</kbd></div></div>
+</aside>
+<main><div class="wrap"><header><h1>Capture</h1><div id="status">Connecting…</div></header>
+<section id="capture">
+<h2 id="duration">Replay length</h2>
+<div class="row time"><output id="length" for="Seconds"></output><div id="size"></div></div>
+<div class="ruler"><div id="ticks"></div><div class="track"><div id="fill"></div></div><div id="handle"></div>
+<input type="range" id="Seconds" aria-labelledby="duration" min="0" max="7" step="1"><div id="marks"></div></div>
+<h2 class="group">Video quality</h2>
+<div class="presets" aria-label="Quality presets"><button id="light">Performance</button><button id="smooth">Smooth 60</button><button id="high">High detail</button></div>
+<div class="grid" id="video"></div>
+<h2 class="group">Encoding</h2><div class="grid" id="encoding"></div><p id="codecHint" hidden>HEVC playback requires a compatible player.</p>
+</section>
+<section id="sound" hidden><h2>Playback</h2><div id="audio" class="grid"></div><p id="privacy"></p><h2 class="group">Microphone</h2><div class="grid" id="mic"></div><p id="micHint"></p></section>
+<section id="controls" hidden><h2>Keyboard shortcuts</h2><div class="grid" id="keys"></div><p>Press the game shortcut while playing to register a game. Press it again to remove it.</p><h2 class="group">Notifications</h2><div class="grid" id="notices"><label>Check GitHub daily for updates<select id="Updates"><option value="0">Off</option><option value="1">Notify me</option></select></label></div></section>
+<section id="storage" hidden><h2>Save location</h2><label>Local folder<input id="Folder" maxlength="240" placeholder="Default Videos folder"></label><p>Leave blank to use Videos&#92;Replay150. Existing clips stay in their original folder.</p><h2 class="group">Replay memory</h2><div class="grid" id="limits"></div><p>When the buffer fills, older footage expires early. Active saves and the recorder use additional memory.</p><h2 class="group">Estimated file size</h2><div id="estimate"></div></section>
+<section id="clips" hidden><div class="row"><span id="count"></span><button id="refresh">Refresh</button></div>
+<div id="library" hidden><div id="items"></div><div><video controls preload="metadata" id="preview"></video>
+<div id="trimrow"><label>Start (s)<input id="start" type="number" min="0" step=".1" value="0"></label><label>End (s)<input id="end" type="number" min="0" step=".1"></label><button class="primary" id="trim">Save trimmed copy</button></div>
+<p>Trims start near a keyframe. The original stays intact.</p></div></div>
+<p id="msg" role="status"></p><p id="dir"></p></section>
+<footer><span role="status" id="note"></span><div class="actions"><button id="undo" hidden>Discard</button><button id="apply" class="primary" disabled>Apply settings</button></div></footer></div></main>
+<script>
+const $=id=>document.getElementById(id),one=q=>document.querySelector(q),fields=[]
+const pages=[
+ ['capture','Capture','M3 6h12v12H3z M15 10l6-3v10l-6-3'],
+ ['sound','Audio','M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4'],
+ ['controls','Controls','M3 7h18M3 17h18M8 4v6m8 4v6'],
+ ['storage','Storage','M2 7V5h8l2 2h10v12H2V7zM2 10h20'],
+ ['clips','Clips','M3 4h18v16H3zM10 9l5 3-5 3z']]
+const presets={light:[720,30,4],smooth:[720,60,8],high:[1080,60,12]}
+let saved,durations,clip='',names=[],isSaving=false
+const clock=t=>Math.floor(t/60)+':'+String(t%60).padStart(2,'0')
+async function get(path,opts){
+ const r=await fetch(path,opts)
+ if(!r.ok)throw Error((await r.text()).slice(0,180)||'Reopen Studio from the tray.')
+ return r
+}
+function add(parent,id,title,values,format=x=>x){
+ const label=document.createElement('label'),s=document.createElement('select')
+ label.textContent=title;s.id=id
+ for(const x of values)s.add(new Option(format(x),x))
+ label.append(s);$(parent).append(label);fields.push(id)
+}
+function read(){
+ const c={Seconds:durations[+$('Seconds').value],Folder:$('Folder').value.trim(),Updates:$('Updates').value==='1'}
+ for(const k of fields)c[k]=+$(k).value
+ return c
+}
+function load(c){
+ saved=c
+ for(const k of fields)$(k).value=c[k]
+ $('Seconds').value=durations.indexOf(c.Seconds)
+ $('Updates').value=Number(c.Updates);$('Folder').value=c.Folder
+ $('saveKey').textContent='Alt + F'+c.SaveKey
+ $('gameKey').textContent='Ctrl + Alt + F'+c.GameKey
+ update()
+}
+function update(){
+ if(!saved)return
+ if(+$('AudioKbps').value===0)$('Mic').value=0
+ const c=read(),off=!c.AudioKbps
+ $('Mic').disabled=$('Source').disabled=off
+ $('privacy').textContent=off?'Audio is off.':c.Source?'Captures the game and its child processes. Other apps stay silent.':'Desktop audio includes calls and notifications.'
+ $('micHint').textContent=off?'Choose an audio bitrate to enable the microphone.':c.Mic?'The default microphone records on a separate second track.':'Microphone recording is off.'
+ $('codecHint').hidden=!c.Codec
+ const pos=durations.indexOf(c.Seconds)
+ $('length').textContent=clock(c.Seconds)
+ $('Seconds').setAttribute('aria-valuetext',Math.floor(c.Seconds/60)+' minutes '+c.Seconds%60+' seconds')
+ one('.ruler').style.setProperty('--pos',pos/7*100+'%')
+ Array.from($('ticks').children).forEach((x,i)=>x.classList.toggle('lit',i<=pos*12))
+ Array.from($('marks').children).forEach((x,i)=>x.setAttribute('aria-pressed',i===pos))
+ const mb=Math.round((c.Mbps+c.AudioKbps*(1+c.Mic)/1000)*c.Seconds/8)
+ $('size').innerHTML='<strong>~'+mb+' MB</strong> per clip'
+ $('estimate').textContent='About '+mb+' MB for a '+clock(c.Seconds)+' replay at '+c.Mbps+' Mbps.'+(c.BufferMB&&mb*1.125>c.BufferMB?' This may exceed your buffer limit.':'')
+ for(const [k,[h,f,m]] of Object.entries(presets))$(k).setAttribute('aria-pressed',h===c.Height&&f===c.FPS&&m===c.Mbps)
+ const edits=Object.keys(c).filter(k=>saved[k]!==c[k]);const dirty=edits.length>0
+ $('apply').disabled=!dirty||isSaving;$('undo').hidden=!dirty
+ $('note').textContent=edits.some(k=>!['SaveKey','GameKey','Updates','Notice','Folder'].includes(k))?'Applying changes clears the active replay buffer.':dirty?'These changes keep your replay.':''
+}
+async function init(){
+ const {Config:c,Choices:a}=await(await get('config')).json()
+ durations=a[3]
+ for(let i=0;i<=84;i++){
+  const tick=document.createElement('i')
+  if(i%12===0)tick.className='major'
+  $('ticks').append(tick)
+ }
+ durations.forEach((x,i)=>{
+  let b=document.createElement('button');b.textContent=clock(x);b.style.left=i/7*100+'%'
+  b.onclick=()=>{$('Seconds').value=i;update()};$('marks').append(b)
+ })
+ add('limits','BufferMB','Buffer limit',[0,128,256,512,1024],x=>x?x+' MB':'Automatic')
+ add('video','Height','Resolution',a[0],x=>x+'p')
+ add('video','FPS','Frame rate',a[1],x=>x+' FPS')
+ add('video','Mbps','Video bitrate',a[2],x=>x+' Mbps')
+ add('video','Cursor','Mouse cursor',a[5],x=>['Hidden','Visible'][x])
+ add('encoding','Encoder','Hardware encoder',a[6],x=>['NVIDIA NVENC','AMD Radeon (AMF)'][x])
+ add('encoding','Codec','MP4 codec',[0,1],x=>['H.264','HEVC (H.265)'][x])
+ add('audio','Source','Audio source',[0,1],x=>['Desktop','Game only (beta)'][x])
+ add('audio','AudioKbps','Bitrate per track',a[4],x=>x?x+' kbps':'Off')
+ add('mic','Mic','Default microphone',[0,1],x=>['Off','Separate track'][x])
+ const keys=Array.from({length:12},(_,i)=>i+1)
+ add('keys','SaveKey','Save replay',keys.filter(k=>k!==4),x=>'Alt + F'+x)
+ add('keys','GameKey','Register or remove game',keys,x=>'Ctrl + Alt + F'+x)
+ add('notices','Notice','Replay saved',[0,1,2],x=>['Off','Windows default','Silent'][x])
+ for(const id of [...fields,'Folder','Seconds','Updates'])$(id).oninput=update
+ for(const [id,[h,f,m]] of Object.entries(presets))$(id).onclick=()=>{$('Height').value=h;$('FPS').value=f;$('Mbps').value=m;update()}
+ load(c)
+ $('undo').onclick=()=>load(saved)
+ $('apply').onclick=async()=>{
+  const data=read();isSaving=true;$('apply').disabled=true;$('note').textContent='Saving…'
+  try{
+   const r=await get('apply',{method:'POST',body:JSON.stringify({Base:saved,Next:data})})
+   const text=await r.text();saved=data
+   $('saveKey').textContent='Alt + F'+saved.SaveKey;$('gameKey').textContent='Ctrl + Alt + F'+saved.GameKey
+   isSaving=false;update();if($('undo').hidden)$('note').textContent=text
+  }catch(e){isSaving=false;update();$('note').textContent=e.message;syncSettings().catch(()=>{})}
+ }
+}
+function selectClip(name){
+ clip=name
+ for(const b of $('items').children)b.setAttribute('aria-pressed',b.dataset.name===name)
+ $('start').value=0;$('end').value='';$('trim').disabled=true
+ $('preview').src='play?name='+encodeURIComponent(name)
+}
+$('preview').onloadedmetadata=()=>{
+ if(Number.isFinite($('preview').duration)){$('end').value=$('preview').duration.toFixed(2);$('trim').disabled=false}
+}
+$('preview').onerror=()=>{$('msg').textContent='This clip can’t play here. Open the MP4 in a compatible player.'}
+async function refresh(preferred){
+ try{
+  names=await(await get('list')).json()
+  $('dir').textContent=(await(await get('config')).json()).Path
+  $('count').textContent=names.length+' saved clip'+(names.length===1?'':'s')
+  $('library').hidden=!names.length
+  $('msg').textContent=names.length?'':'Press '+$('saveKey').textContent+' while playing to save your first clip.'
+  $('items').replaceChildren()
+  for(const name of names){
+   const b=document.createElement('button'),date=document.createElement('span')
+   b.dataset.name=name;b.title=name
+   b.textContent=name.slice(11,19).replaceAll('-',':')+(name.includes('-trim-')?' · Trim':'')
+   date.className='muted';date.textContent=name.slice(0,10);b.append(date)
+   b.onclick=()=>{$('msg').textContent='';selectClip(name)};$('items').append(b)
+  }
+  if(names.length)selectClip(names.includes(preferred)?preferred:names[0])
+ }catch(e){$('msg').textContent=e.message}
+}
+$('refresh').onclick=()=>refresh()
+$('trim').onclick=async()=>{
+ const start=+$('start').value,end=+$('end').value
+ if(!(start>=0&&end>start&&end<=$('preview').duration+.01)){$('msg').textContent='Choose a start and end within this clip.';return}
+ const p=new URLSearchParams({name:clip,start,end})
+ $('trim').disabled=true
+ try{
+  const text=await(await get('trim?'+p,{method:'POST'})).text()
+  await refresh(clip);$('msg').textContent=text
+ }catch(e){$('msg').textContent=e.message}
+ finally{$('trim').disabled=false}
+}
+for(const [id,title,d] of pages){
+ const btn=document.createElement('button');btn.id='nav-'+id
+ btn.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+d+'"/></svg>'+title
+ btn.setAttribute('aria-current',id==='capture')
+ btn.onclick=()=>{
+  $('preview').pause()
+  for(const [page] of pages){$(page).hidden=page!==id;$('nav-'+page).setAttribute('aria-current',page===id)}
+  one('h1').textContent=title;one('footer').hidden=id==='clips'
+  if(id==='clips')refresh(clip)
+  window.scrollTo(0,0)
+ }
+ one('nav').append(btn)
+}
+async function syncSettings(){
+ if(!saved||isSaving)return
+ const {Config:c}=await(await get('config')).json()
+ if(isSaving||!Object.keys(c).some(k=>saved[k]!==c[k]))return
+ if($('undo').hidden){load(c);$('note').textContent='Updated from another window.'}
+ else{$('note').textContent='Settings changed elsewhere. Reload to see current audio and capture settings.'}
+}
+window.addEventListener('focus',()=>syncSettings().catch(()=>{}))
+async function ping(){
+ let text
+ try{text=await(await get('status')).json()||'Starting…'}catch{text='Offline · reopen from tray'}
+ $('status').textContent=text;$('status').dataset.live=/^Game (only|\+)/.test(text)
+}
+init().catch(e=>$('note').textContent=e.message)
+ping();setInterval(()=>{ping();syncSettings().catch(()=>{})},5000)
+</script></html>

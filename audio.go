@@ -9,7 +9,7 @@ import (
 	"unsafe"
 )
 
-func audio(w io.WriteCloser, failed chan bool) {
+func audio(w io.WriteCloser, failed chan bool, hwnd uintptr, mic bool) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer w.Close()
@@ -20,20 +20,32 @@ func audio(w io.WriteCloser, failed chan bool) {
 	var client *wca.IAudioClient
 	var capture *wca.IAudioCaptureClient
 	format := wca.WAVEFORMATEX{WFormatTag: 1, NChannels: 2, NSamplesPerSec: 48000, NAvgBytesPerSec: 192000, NBlockAlign: 4, WBitsPerSample: 16}
-	if wca.CoCreateInstance(wca.CLSID_MMDeviceEnumerator, 0, 1, wca.IID_IMMDeviceEnumerator, &enumerator) == nil {
+	var direction uint32
+	flags := uint32(0x80020000)
+	if mic {
+		direction = 1
+		flags = 0x80000000
+	}
+	if hwnd != 0 {
+		client = processClient(hwnd)
+		flags = 0x20000
+	} else if wca.CoCreateInstance(wca.CLSID_MMDeviceEnumerator, 0, 1, wca.IID_IMMDeviceEnumerator, &enumerator) == nil {
 		defer enumerator.Release()
-		if enumerator.GetDefaultAudioEndpoint(0, 0, &device) == nil {
+		if enumerator.GetDefaultAudioEndpoint(direction, 0, &device) == nil {
 			defer device.Release()
-			if device.Activate(wca.IID_IAudioClient, 23, nil, &client) == nil {
-				defer client.Release()
-				if client.Initialize(0, 0x80020000, 1000000, 0, &format, nil) == nil && client.GetService(wca.IID_IAudioCaptureClient, &capture) == nil {
-					defer capture.Release()
-					if client.Start() != nil {
-						capture = nil
-					} else {
-						defer client.Stop()
-					}
-				}
+			if device.Activate(wca.IID_IAudioClient, 23, nil, &client) != nil {
+				client = nil
+			}
+		}
+	}
+	if client != nil {
+		defer client.Release()
+		if client.Initialize(0, flags, 1000000, 0, &format, nil) == nil && client.GetService(wca.IID_IAudioCaptureClient, &capture) == nil {
+			defer capture.Release()
+			if client.Start() != nil {
+				capture = nil
+			} else {
+				defer client.Stop()
 			}
 		}
 	}
@@ -76,35 +88,45 @@ func audio(w io.WriteCloser, failed chan bool) {
 			failed <- true
 			warned = true
 		}
-		if len(buf) > 19200 {
-			copy(buf, buf[len(buf)-3840:])
-			buf = buf[:3840]
+		var err error
+		buf, err = writePCM(w, buf, silent[:], time.Since(start), &sent)
+		if err != nil {
+			return
 		}
-		// Account for Windows timer jitter. Keep the PCM clock aligned to elapsed time.
-		due := time.Since(start).Nanoseconds()*48/1000000 - sent
-		if due <= 0 {
-			continue
+	}
+}
+
+// Feed two stereo sources to one raw PCM pipe without dropping either track.
+func feedAudio(w io.WriteCloser, failed chan bool, hwnd uintptr, c settings) {
+	if c.Source == 0 {
+		hwnd = 0
+	}
+	if c.Mic == 0 {
+		audio(w, failed, hwnd, false)
+		return
+	}
+	defer w.Close()
+	a, x := io.Pipe()
+	b, y := io.Pipe()
+	defer a.Close()
+	defer b.Close()
+	go audio(x, failed, hwnd, false)
+	go audio(y, failed, 0, true)
+	var left, right [1920]byte
+	var both [3840]byte
+	for {
+		if _, e := io.ReadFull(a, left[:]); e != nil {
+			return
 		}
-		if due > 4800 {
-			sent += due - 4800
-			due = 4800
+		if _, e := io.ReadFull(b, right[:]); e != nil {
+			return
 		}
-		count := int(due) * 4
-		n := count
-		if len(buf) < n {
-			n = len(buf)
+		for i := 0; i < len(left); i += 4 {
+			copy(both[2*i:], left[i:i+4])
+			copy(both[2*i+4:], right[i:i+4])
 		}
-		if n > 0 {
-			if _, e := w.Write(buf[:n]); e != nil {
-				return
-			}
-			buf = buf[:copy(buf, buf[n:])]
+		if _, e := w.Write(both[:]); e != nil {
+			return
 		}
-		if n < count {
-			if _, e := w.Write(silent[:count-n]); e != nil {
-				return
-			}
-		}
-		sent += due
 	}
 }

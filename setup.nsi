@@ -1,0 +1,67 @@
+Unicode true
+Name "Replay150 Studio 2.1 beta"
+OutFile "Replay150-Setup.exe"
+RequestExecutionLevel user
+InstallDir "$LOCALAPPDATA\Replay150"
+SetCompressor zlib
+AutoCloseWindow true
+Page instfiles
+UninstPage uninstConfirm
+UninstPage instfiles
+!define START "Software\Microsoft\Windows\CurrentVersion\Run"
+!define APP "Software\Microsoft\Windows\CurrentVersion\Uninstall\Replay150"
+
+!macro CheckRunning
+  System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\Replay150Solo") p.r0'
+  StrCmp $0 0 ready
+  System::Call 'kernel32::CloseHandle(p r0)'
+  MessageBox MB_OK "Quit Replay150 from the system tray and try again."
+  Abort
+  ready:
+!macroend
+
+Function .onInit
+  !insertmacro CheckRunning
+  MessageBox MB_OKCANCEL "Install Replay150 and start it at sign-in?$\r$\n$\r$\nPress Ctrl+Alt+F9 once in each game to enable display buffering, including on battery. Desktop audio is on by default, microphone off. Press Alt+F10 to save.$\r$\n$\r$\nRadeon users should select AMD AMF in tray settings." IDOK approved
+  Abort
+  approved:
+FunctionEnd
+
+Section
+  StrCpy $INSTDIR "$LOCALAPPDATA\Replay150"
+  SetOutPath "$INSTDIR"
+  File "Replay150.exe"
+  File /oname=ffmpeg.exe "${FFMPEG}"
+  File "README.txt"
+  File "FFmpeg.txt"
+  File "FFmpeg-License.txt"
+  File "Geist-License.txt"
+  File "Convert to MP4.cmd"
+  ClearErrors
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\Replay150.lnk" "$INSTDIR\Replay150.exe"
+  WriteRegStr HKCU "${START}" "Replay150" '"$INSTDIR\Replay150.exe"'
+  WriteRegStr HKCU "${APP}" "DisplayName" "Replay150 Studio"
+  WriteRegStr HKCU "${APP}" "DisplayVersion" "2.1 beta"
+  WriteRegStr HKCU "${APP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  Exec '"$INSTDIR\Replay150.exe"'
+  IfErrors 0 +2
+  MessageBox MB_OK "Setup could not complete all steps. Check your account permissions and run Setup again."
+SectionEnd
+
+Section "Uninstall"
+  !insertmacro CheckRunning
+  StrCpy $INSTDIR "$LOCALAPPDATA\Replay150"
+  DeleteRegValue HKCU "${START}" "Replay150"
+  DeleteRegKey HKCU "${APP}"
+  Delete "$SMPROGRAMS\Replay150.lnk"
+  Delete "$INSTDIR\Replay150.exe"
+  Delete "$INSTDIR\ffmpeg.exe"
+  Delete "$INSTDIR\README.txt"
+  Delete "$INSTDIR\FFmpeg.txt"
+  Delete "$INSTDIR\FFmpeg-License.txt"
+  Delete "$INSTDIR\Geist-License.txt"
+  Delete "$INSTDIR\Convert to MP4.cmd"
+  Delete "$INSTDIR\Uninstall.exe"
+  RMDir "$INSTDIR"
+SectionEnd
