@@ -255,3 +255,25 @@ func TestShortClipPreservesBuffer(t *testing.T) {
 		t.Fatal(before,after,duration,err,parse)
 	}
 }
+
+func TestMixedFrameRateReplay(t *testing.T) {
+	r := &ring{seconds: 30}
+	for _, fps := range []int{60,30,60} {
+		_, _, offset, _ := r.stats()
+		cmd := ff("-v","error","-f","lavfi","-i",fmt.Sprintf("testsrc2=s=160x90:r=%d:d=4",fps),
+			"-f","lavfi","-i","sine=duration=4:sample_rate=48000","-map","0:v","-map","1:a",
+			"-c:v","libx264","-threads","1","-preset","ultrafast","-g",strconv.Itoa(fps),"-bf","0",
+			"-c:a","aac","-pat_period","9999","-f","mpegts","-muxdelay","0","-pes_payload_size","0",
+			"-mpegts_flags","+initial_discontinuity","-output_ts_offset",strconv.FormatInt(offset,10),"pipe:1")
+		data, err := cmd.Output()
+		if err != nil { t.Fatal(err) }
+		if err := r.read(bytes.NewReader(data)); err != io.EOF { t.Fatal(err) }
+	}
+	file := filepath.Join(t.TempDir(),"adaptive.mp4")
+	if err := r.save(file, ff); err != nil { t.Fatal(err) }
+	data, err := exec.Command("ffprobe","-v","error","-count_frames","-select_streams","v:0","-show_entries","stream=nb_read_frames","-of","csv=p=0",file).Output()
+	if err != nil || strings.TrimSpace(string(data)) != "450" { t.Fatal("expected 3 complete seconds per rate",string(data),err) }
+	if output, err := ff("-v","error","-xerror","-i",file,"-map","0:v","-map","0:a","-f","null","-").CombinedOutput(); err != nil {
+		t.Fatal(string(output),err)
+	}
+}

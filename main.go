@@ -105,6 +105,8 @@ func windowSize(hwnd uintptr) (size [2]int32) {
 }
 
 type session struct {
+	fps int
+	changeRate bool
 	meter peakMeter
 	dimensions [2]int32
 	encoder    int
@@ -140,6 +142,9 @@ func begin(hwnd uintptr, cfg settings, game string, history *ring) *session {
 		history = &ring{limit: cfg.BufferMB * 1000000, seconds: cfg.Seconds, chunkBytes: cfg.bytesPerSecond() * 9 / 8}
 	}
 	s.ring = history
+	history.rate.slow, history.rate.steady = 0, 0
+	cfg.FPS = history.rate.fps(cfg)
+	s.fps = cfg.FPS
 	_, _, s.baseline, _ = history.stats()
 
 	c := exec.Command(engine, history.captureArgs(cfg, hwnd)...)
@@ -492,6 +497,7 @@ func ready() {
 			if a != nil {
 				result.Seconds, result.Bytes, _, _ = a.stats()
 				result.Encoder = captureName(a.encoder)
+				result.EffectiveFPS = a.fps
 				if cfg.AudioKbps > 0 {
 					prefix := "Peak   ·   "
 					if s == nil { prefix = "Last peak   ·   " }
@@ -645,18 +651,32 @@ func ready() {
 						}
 						recent = nil
 						lastProblem = ""
-						label = fmt.Sprintf("Game + audio | %s %d FPS", optionName(0, cfg.Height), cfg.FPS)
+						label = fmt.Sprintf("Game + audio | %s %d FPS", optionName(0, cfg.Height), s.fps)
 						if cfg.AudioKbps == 0 {
-							label = fmt.Sprintf("Game only | %s %d FPS", optionName(0, cfg.Height), cfg.FPS)
+							label = fmt.Sprintf("Game only | %s %d FPS", optionName(0, cfg.Height), s.fps)
 						}
 						label += " | " + captureName(encoders[index])
-						if warning := s.monitor(); warning != "" {
+						if warning := s.monitor(cfg, test != nil || pending > 0); warning != "" {
 							label = warning
 						}
 						if s.quiet {
 							label = "Audio disconnected | reconnecting"
 						}
 					}
+				}
+			}
+			if ok && cfg.Adaptive == 1 {
+				if s.changeRate {
+					history := s.ring
+					actual := cfg
+					actual.Encoder = s.encoder
+					stop()
+					started = time.Now()
+					s = begin(h, actual, game, history)
+					ok = false
+					label = fmt.Sprintf("Adaptive recording | switching to %d FPS", s.fps)
+				} else if s.fps != cfg.FPS {
+					label += fmt.Sprintf(" | Adaptive %d/%d FPS", s.fps, cfg.FPS)
 				}
 			}
 			if failed != 0 {
@@ -787,15 +807,17 @@ func remuxCommand(args ...string) *exec.Cmd {
 
 // Sparse checks keep video decoding off the capture thread. Still menus
 // can look frozen, so a static frame alone never triggers a restart.
-func (s *session) monitor() string {
+func (s *session) monitor(cfg settings, busy bool) string {
 	_, _, count, _ := s.stats()
 	if s.rateStart.IsZero() {
 		s.rateStart = time.Now()
 		s.rateCount = count
 	}
 	if passed := time.Since(s.rateStart); passed >= 12*time.Second {
-		slow := float64(count-s.rateCount) < passed.Seconds()*0.8
-		if slow && !s.lag {
+		speed := float64(count-s.rateCount) / passed.Seconds()
+		s.changeRate = s.rate.observe(cfg, speed, busy)
+		slow := speed < 0.8
+		if slow && !s.lag && (cfg.Adaptive == 0 || s.fps <= 24 || s.rate.reduced) && !s.changeRate {
 			systray.Notify("Replay falling behind", "Check encoder load or lower the capture settings.", false)
 		}
 		s.lag = slow
@@ -818,7 +840,7 @@ func (s *session) monitor() string {
 		s.nextScan = time.Now().Add(25 * time.Second)
 	default:
 	}
-	if !s.nextScan.IsZero() && time.Now().After(s.nextScan) {
+	if !s.changeRate && !s.nextScan.IsZero() && time.Now().After(s.nextScan) {
 		s.nextScan = time.Time{}
 		go func() {
 			msg := ""

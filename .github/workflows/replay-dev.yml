@@ -1,7 +1,7 @@
 name: Replay150 development checks
 on:
   push:
-    branches: [dev/0.2.7-studio]
+    branches: [dev/0.2.8-adaptive]
 permissions:
   contents: read
 jobs:
@@ -39,7 +39,7 @@ jobs:
           sha256sum Replay150-Setup.exe Replay150-Benchmark.exe > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Replay150-0.2.7-preview
+          name: Replay150-0.2.8-preview
           path: |
             Replay150-Setup.exe
             Replay150-Benchmark.exe

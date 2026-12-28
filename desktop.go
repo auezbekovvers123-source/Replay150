@@ -18,6 +18,7 @@ type panelRequest struct {
 	reply        chan panelState
 }
 type panelState struct {
+	EffectiveFPS int
 	Levels string
 	Testing bool
 	Config                                     settings
@@ -94,14 +95,14 @@ func (q panelRequest) trim(dir string) error {
 }
 
 func nativeFields(c *settings) []*int {
-	return append(c.fields(), &c.Codec, &c.Source, &c.Mic, &c.BufferMB, &c.Notice, &c.SaveKey, &c.GameKey)
+	return append(c.fields(), &c.Codec, &c.Source, &c.Mic, &c.BufferMB, &c.Notice, &c.SaveKey, &c.GameKey, &c.Adaptive)
 }
 func nativeChoices(i int) []int {
 	if i < len(choices) {
 		return choices[i]
 	}
 	switch i {
-	case 7, 8, 9:
+	case 7, 8, 9, 14:
 		return []int{0, 1}
 	case 10:
 		return []int{0, 128, 256, 512, 1024}
@@ -129,6 +130,8 @@ func nativeOption(i, v int) string {
 		return []string{"Off", "Windows default", "Silent"}[v]
 	case 12:
 		return fmt.Sprintf("Alt + F%d", v)
+	case 14:
+		return []string{"Off (fixed FPS)", "On (adaptive FPS)"}[v]
 	case 13:
 		return fmt.Sprintf("Ctrl + Alt + F%d", v)
 	}

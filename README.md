@@ -1,10 +1,18 @@
-# Replay150 Studio 0.2.7 Preview
+# Replay150 Studio 0.2.8 Preview
 
-This branch is under development. Version 0.2.4 follows the older 2.x previews. When a 0.2.7 installer is published, install it manually once over 2.x. The older updater cannot discover a lower version number.
+This branch is under development. Version 0.2.4 follows the older 2.x previews. When a 0.2.8 installer is published, install it manually once over 2.x. The older updater cannot discover a lower version number.
 
 **[Previous 2.3 beta 1 installer · Windows 11 x64](https://raw.githubusercontent.com/auezbekovvers123-source/Replay150/1afb7f9c73daefd48c6f973a474010899214f9ec/Replay150-Setup.exe)** · [Report a bug](https://github.com/auezbekovvers123-source/Replay150/issues/new?template=bug_report.yml) · [Known issues](https://github.com/auezbekovvers123-source/Replay150/issues)
 
 Save the last 2 minutes and 30 seconds of gameplay as an MP4. Replay150 runs in the tray and keeps its rolling buffer in memory. Requires NVIDIA NVENC or AMD Radeon AMF. Recording uses GPU resources and may affect frame rates or battery life.
+
+## Adaptive recording in 0.2.8
+
+Open Studio → Recording → Adaptive recording. The default is Off. Applying capture settings clears the current buffer. Save any wanted footage first.
+
+When enabled, Replay150 measures completed video seconds against elapsed time. Two consecutive 12-second intervals below 80% speed lower capture from 60 or 45 FPS to 30, or from 30 to 24. At 24 FPS nothing changes. This can ease recording load at the cost of less smooth motion. It does not measure in-game FPS or change game settings, resolution, or bitrate.
+
+Five intervals at 95% speed or higher trigger one recovery attempt per buffer. A second slowdown keeps the lower rate until a fresh buffer starts. Tests and pending saves defer changes. The recorder restarts capture to switch rates, so a brief gap is possible. Completed segments remain in the replay. Overview shows the actual recording FPS.
 
 ## Preview changes in 0.2.7
 
@@ -37,7 +45,7 @@ On hybrid systems Auto prefers direct GPU capture when AMD needs CPU conversion 
 
 - **Source** records the game window at its native size, rounding odd dimensions down to even pixels. Resizing starts a new buffer. Save first.
 - **Auto** uses detected adapters and matching local benchmark reports. It favors stronger 1% lows when they differ by more than about 5%. With no matching results it prefers NVIDIA when available.
-- **AMD Radeon** tries direct input and can retry with CPU color conversion. **Compatibility** starts with that conversion. Both use hardware encoding. Quality stays fixed.
+- **AMD Radeon** tries direct input and can retry with CPU color conversion. **Compatibility** starts with that conversion. Both use hardware encoding. FPS stays fixed unless you enable adaptive recording.
 - Automatic retries reuse recent complete segments when compatible. Studio warns if capture falls behind or appears frozen. A static menu can trigger a warning.
 - **Check for updates** in the tray downloads and verifies Setup before a confirmed restart. Older versions without that menu need one manual installation. Settings, clips and the sign-in preference survive updates.
 - Trims are checked before appearing in Studio. Restoring defaults asks for confirmation. Saving recreates a missing clips folder.

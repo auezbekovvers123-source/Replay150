@@ -8,6 +8,7 @@ import (
 )
 
 type settings struct {
+	Adaptive int // 0 keeps the selected frame rate.
 	BufferMB                                                                                             int
 	Updates                                                                                              bool
 	Height, FPS, Mbps, Seconds, AudioKbps, Cursor, Encoder, Codec, Source, Mic, Notice, SaveKey, GameKey int
@@ -24,7 +25,7 @@ func (c settings) valid() bool {
 	if c.BufferMB != 0 && c.BufferMB != 128 && c.BufferMB != 256 && c.BufferMB != 512 && c.BufferMB != 1024 {
 		return false
 	}
-	if c.Codec < 0 || c.Codec > 1 || c.Source < 0 || c.Source > 1 || c.Mic < 0 || c.Mic > 1 || c.Notice < 0 || c.Notice > 2 || c.SaveKey == 4 || c.SaveKey < 1 || c.SaveKey > 12 || c.GameKey < 1 || c.GameKey > 12 {
+	if c.Adaptive < 0 || c.Adaptive > 1 || c.Codec < 0 || c.Codec > 1 || c.Source < 0 || c.Source > 1 || c.Mic < 0 || c.Mic > 1 || c.Notice < 0 || c.Notice > 2 || c.SaveKey == 4 || c.SaveKey < 1 || c.SaveKey > 12 || c.GameKey < 1 || c.GameKey > 12 {
 		return false
 	}
 	for i, v := range c.fields() {
@@ -160,4 +161,36 @@ func captureName(id int) string {
 		return "AMD AMF (D3D11 NV12)"
 	}
 	return encoderNames[id]
+}
+
+// Owned by the recorder event loop. One recovery trial per buffer avoids
+// repeatedly restarting FFmpeg when the selected rate is unsustainable.
+type adaptiveRate struct {
+	reduced, tried bool
+	slow, steady int
+}
+
+func (a *adaptiveRate) fps(c settings) int {
+	if c.Adaptive == 0 || !a.reduced { return c.FPS }
+	if c.FPS > 30 { return 30 }
+	return 24
+}
+
+func (a *adaptiveRate) observe(c settings, speed float64, busy bool) bool {
+	if c.Adaptive == 0 || c.FPS <= 24 || busy {
+		a.slow, a.steady = 0, 0
+		return false
+	}
+	if speed < 0.80 { a.slow++ } else { a.slow = 0 }
+	if speed >= 0.95 { a.steady++ } else { a.steady = 0 }
+	switch {
+	case !a.reduced && a.slow >= 2:
+		a.reduced = true
+	case a.reduced && !a.tried && a.steady >= 5:
+		a.reduced, a.tried = false, true
+	default:
+		return false
+	}
+	a.slow, a.steady = 0, 0
+	return true
 }

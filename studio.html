@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Replay150 Studio 0.2.7 Preview</title>
+<title>Replay150 Studio 0.2.8 Preview</title>
 <style>
 @font-face{font-family:Geist;src:url(geist.woff2) format('woff2');font-weight:100 900;font-display:swap}
 :root{color-scheme:dark;--bg:#151618;--rail:#101113;--text:#f3f4f4;--soft:#a5a8ae;--accent:#80e4bc;--surface:#232528;--line:#303236;--hover:#2c2e31}
@@ -108,7 +108,7 @@ video{width:100%;display:block;aspect-ratio:16/9;background:#090a0b;border-radiu
 <input type="range" id="Seconds" aria-labelledby="duration" min="0" max="7" step="1"><div id="marks"></div></div>
 <h2 class="group">Video quality</h2>
 <div class="presets" aria-label="Quality presets"><button id="light">Performance</button><button id="smooth">Smooth 60</button><button id="high">High detail</button></div>
-<div class="grid" id="video"></div>
+<div class="grid" id="video"></div><p id="adaptiveHint"></p>
 <h2 class="group">Encoding</h2><div class="grid" id="encoding"></div><p id="encoderHint"></p><p id="codecHint" hidden>HEVC playback requires a compatible player.</p>
 </section>
 <section id="sound" hidden><h2>Playback</h2><div id="audio" class="grid"></div><p id="privacy"></p><h2 class="group">Microphone</h2><div class="grid" id="mic"></div><p id="micHint"></p></section>
@@ -163,7 +163,8 @@ function update(){
  $('Mic').disabled=$('Source').disabled=off
  $('privacy').textContent=off?'Audio is off.':c.Source?'Captures the game and its child processes. Other apps stay silent.':'Desktop audio includes calls and notifications.'
  $('micHint').textContent=off?'Choose an audio bitrate to enable the microphone.':c.Mic?'The default microphone records on a separate second track.':'Microphone recording is off.'
- $('encoderHint').textContent=(c.Height?'':'Source keeps the window size rounded down to even pixels. Resizing starts a new buffer. ')+['Uses NVIDIA hardware encoding.','Tries direct encoding first, then compatibility mode if needed.','CPU color conversion with Radeon hardware encoding.','Uses matching local benchmarks and detected GPUs. Quality stays fixed.'][c.Encoder]
+ $('adaptiveHint').textContent=(c.Adaptive?'':'Off keeps your selected recording FPS. ')+(c.FPS===24?'24 FPS is the minimum, so adaptive recording has no effect.':'If recording repeatedly falls behind, adaptive mode lowers capture from '+c.FPS+' to '+(c.FPS>30?30:24)+' FPS. This can reduce load, but motion may look less smooth. Resolution and bitrate stay fixed. After about a minute of steady capture it tries your selected rate once per buffer. Each switch can leave a brief gap. Completed segments are kept.')
+ $('encoderHint').textContent=(c.Height?'':'Source keeps the window size rounded down to even pixels. Resizing starts a new buffer. ')+['Uses NVIDIA hardware encoding.','Tries direct encoding first, then compatibility mode if needed.','CPU color conversion with Radeon hardware encoding.','Uses matching local benchmarks and detected GPUs.'][c.Encoder]
  $('codecHint').hidden=!c.Codec
  const pos=durations.indexOf(c.Seconds)
  $('length').textContent=clock(c.Seconds)
@@ -195,6 +196,8 @@ async function init(){
  add('video','Height','Resolution',a[0],x=>x?x+'p':'Source')
  add('video','FPS','Frame rate',a[1],x=>x+' FPS')
  add('video','Mbps','Video bitrate',a[2],x=>x+' Mbps')
+ add('video','Adaptive','Adaptive recording',[0,1],x=>x?'On (adaptive FPS)':'Off (fixed FPS)')
+ $('Adaptive').setAttribute('aria-describedby','adaptiveHint')
  add('video','Cursor','Mouse cursor',a[5],x=>['Hidden','Visible'][x])
  add('encoding','Encoder','Hardware encoder',a[6],x=>['NVIDIA NVENC','AMD Radeon (AMF)','AMD AMF Compatibility','Auto'][x])
  add('encoding','Codec','MP4 codec',[0,1],x=>['H.264','HEVC (H.265)'][x])

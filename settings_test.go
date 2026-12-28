@@ -120,3 +120,37 @@ func TestStudioOptions(t *testing.T) {
 		t.Fatal("bad shortcut")
 	}
 }
+
+func TestAdaptiveRecording(t *testing.T) {
+	c := defaults
+	if c.Adaptive != 0 { t.Fatal("adaptive must be opt-in") }
+	var fixed adaptiveRate
+	for i := 0; i < 10; i++ {
+		if fixed.observe(c, 0.4, false) { t.Fatal("fixed rate changed") }
+	}
+	c.Adaptive = 2
+	if c.valid() { t.Fatal("invalid adaptive setting") }
+	c.Adaptive = 1
+	path := filepath.Join(t.TempDir(), "adaptive.json")
+	if c.store(path) != nil || loadSettings(path) != c { t.Fatal("persistence") }
+	for start, floor := range map[int]int{60:30,45:30,30:24,24:24} {
+		c.FPS = start
+		var a adaptiveRate
+		for _, speed := range []float64{0.7,0.8,0.5,1} {
+			if a.observe(c,speed,false) { t.Fatal("transient slowdown") }
+		}
+		if a.observe(c,0.6,true) || a.observe(c,0.6,false) { t.Fatal("busy interval counted") }
+		if a.observe(c,0.6,false) != (start != 24) || a.fps(c) != floor { t.Fatal(start,a) }
+		if start == 24 { continue }
+		for i:=0; i<5; i++ {
+			if a.observe(c,1,false) != (i==4) { t.Fatal("recovery",i) }
+		}
+		if a.fps(c) != start { t.Fatal("selected fps not restored") }
+		a.observe(c,0.6,false)
+		a.observe(c,0.6,false)
+		for i:=0; i<10; i++ {
+			if a.observe(c,1,false) { t.Fatal("repeated recovery") }
+		}
+		if a.fps(c) != floor { t.Fatal("floor") }
+	}
+}

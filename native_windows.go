@@ -158,6 +158,7 @@ func (d *desk) build() {
 	d.button(0, 41, "Pause and clear", 416, 463, 210)
 	d.button(0, 42, "Open clips", 638, 463, 200)
 	d.label(0, 36, "", 218, 524, 630, 45, 0)
+	d.button(1, 124, "How adaptive works", 630, 24, 208)
 	d.fields()
 	d.label(2, 60, "", 218, 82, 630, 42, 0)
 	d.add(2, 61, "LISTBOX", "", 0xa10101, 218, 131, 620, 198, 0)
@@ -186,7 +187,7 @@ func (d *desk) build() {
 	d.label(4, 83, "", 218, 509, 615, 54, 0)
 }
 func (d *desk) fields() {
-	names := []string{"Resolution", "Frame rate", "Bitrate", "Replay length", "Audio bitrate", "Mouse cursor", "Encoder", "Codec", "Audio source", "Microphone", "Buffer limit", "Save notification", "Save shortcut", "Game shortcut"}
+	names := []string{"Resolution", "Frame rate", "Bitrate", "Replay length", "Audio bitrate", "Mouse cursor", "Encoder", "Codec", "Audio source", "Microphone", "Buffer limit", "Save notification", "Save shortcut", "Game shortcut", "Adaptive recording"}
 	for i, n := range names {
 		x, y := 218+i%3*212, 77+i/3*69
 		d.label(1, 0, n, x, y, 202, 22, 0)
@@ -333,7 +334,9 @@ func (d *desk) refresh() {
 		d.text(30, label)
 		d.text(31, fmt.Sprintf("%d:%02d   /   %d:%02d", s.Seconds/60, s.Seconds%60, c.Seconds/60, c.Seconds%60))
 		win("InvalidateRect", d.controls[32], 0, 1)
-		d.text(33, fmt.Sprintf("%s   ·   %s   ·   %d FPS   ·   %d Mbps\r\n%.1f MB buffered   ·   %s", s.Encoder, optionName(0, c.Height), c.FPS, c.Mbps, float64(s.Bytes)/1e6, nativeOption(7, c.Codec)))
+		fps := c.FPS
+		if s.EffectiveFPS > 0 { fps = s.EffectiveFPS }
+		d.text(33, fmt.Sprintf("%s   ·   %s   ·   %d FPS   ·   %d Mbps\r\n%.1f MB buffered   ·   %s", s.Encoder, optionName(0, c.Height), fps, c.Mbps, float64(s.Bytes)/1e6, nativeOption(7, c.Codec)))
 		d.text(34, d.usage())
 		d.text(35, s.Last)
 		d.text(37, s.Levels)
@@ -393,7 +396,7 @@ func (d *desk) action(id, code int) {
 	if d.loading || d.busy {
 		return
 	}
-	if (id >= 100 && id < 114 && code == 1) || (id == 120 && code == 0x300) {
+	if (id >= 100 && id < 115 && code == 1) || (id == 120 && code == 0x300) {
 		d.dirty = true
 		d.text(123, "Unsaved changes. Apply to update the recorder.")
 		return
@@ -408,6 +411,8 @@ func (d *desk) action(id, code int) {
 	switch id {
 	case 10, 11, 12, 13, 14:
 		d.show(id - 10)
+	case 124:
+		d.dialog("Adaptive recording lowers recording FPS when Replay150 repeatedly falls behind. This can reduce load, but motion may look less smooth.\n\n60 or 45 FPS drops to 30. 30 drops to 24. At 24 there is no change. Resolution, bitrate and game settings stay the same.\n\nAfter about a minute of steady capture, Replay150 tries your selected FPS once per buffer. Each switch can leave a brief gap. Completed replay segments stay available.", 0x40)
 	case 40:
 		d.sync(panelRequest{Action: "save"})
 	case 41:

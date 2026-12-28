@@ -15,6 +15,7 @@ import (
 )
 
 type ring struct {
+	rate adaptiveRate
 	allocated, limit int
 	sync.Mutex
 	chunks              [][]byte
