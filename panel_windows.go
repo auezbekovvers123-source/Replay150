@@ -58,14 +58,6 @@ func (p *panelHost) close() {
 	}
 }
 
-// tail keeps the first part of the window's error output. A Go crash starts with its cause.
-type tail struct{ b []byte }
-
-func (t *tail) Write(p []byte) (int, error) {
-	t.b = append(t.b, p[:min(len(p), 64<<10-len(t.b))]...)
-	return len(p), nil
-}
-
 func (p *panelHost) open() error {
 	if p.cmd != nil {
 		select {
@@ -105,8 +97,9 @@ func (p *panelHost) open() error {
 	p.cmd = c
 	p.done = done
 	go func() {
-		if c.Wait() != nil && len(trouble.b) > 0 { // The window crashed. Keep the reason on this PC.
-			os.WriteFile(join(home, "studio-crash.txt"), trouble.b, 0600)
+		if c.Wait() != nil && trouble.String() != "" { // The window crashed. Keep the reason on this PC.
+			writeLog("Studio window crashed, see studio-crash.txt")
+			os.WriteFile(join(home, "studio-crash.txt"), []byte(trouble.String()), 0600)
 		}
 		close(done)
 	}()

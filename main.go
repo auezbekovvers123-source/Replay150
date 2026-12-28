@@ -2,6 +2,7 @@ package main
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"github.com/getlantern/systray"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -97,6 +99,8 @@ func main() {
 		check(startup(true))
 	}
 	check(os.MkdirAll(clips, 0755))
+	keepCrash(join(home, "recorder-crash.txt"))
+	writeLog("Replay150 %s started", currentVersion)
 
 	systray.Run(ready, func() {})
 }
@@ -168,10 +172,34 @@ type session struct {
 	staticSamples       int
 	clean               int // Consecutive healthy checks.
 	lastScan            time.Time
+	said                tail // What FFmpeg printed.
+	reasonLock          sync.Mutex
+	reason              string
+	begun               time.Time
+}
+
+// end records why this capture stopped. The first reason is the real one.
+func (s *session) end(reason string) {
+	s.reasonLock.Lock()
+	if s.reason == "" {
+		s.reason = reason
+	}
+	s.reasonLock.Unlock()
+}
+func (s *session) kill(reason string) {
+	s.end(reason)
+	if s.c != nil && s.c.Process != nil {
+		s.c.Process.Kill()
+	}
+}
+func (s *session) ended() string {
+	s.reasonLock.Lock()
+	defer s.reasonLock.Unlock()
+	return s.reason
 }
 
 func begin(hwnd uintptr, cfg settings, game string, history *ring) *session {
-	s := &session{done: make(chan bool), muted: make(chan bool, 2)}
+	s := &session{done: make(chan bool), muted: make(chan bool, 2), begun: time.Now()}
 	s.game = game
 	s.display = displayFor(hwnd)
 	s.ceiling = cfg.FPS
@@ -200,11 +228,9 @@ func begin(hwnd uintptr, cfg settings, game string, history *ring) *session {
 	c.Dir = home
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	s.c = c
-	log, e := os.Create(join(home, "capture.log"))
-	check(e)
-	defer log.Close()
-	c.Stderr = log
+	c.Stderr = &s.said
 	var in io.WriteCloser
+	var e error
 	if cfg.AudioKbps > 0 {
 		in, e = c.StdinPipe()
 		check(e)
@@ -212,7 +238,7 @@ func begin(hwnd uintptr, cfg settings, game string, history *ring) *session {
 	out, e := c.StdoutPipe()
 	check(e)
 	if e = c.Start(); e != nil {
-		fmt.Fprintln(log, e)
+		s.end("FFmpeg did not start: " + e.Error())
 		if in != nil {
 			in.Close()
 		}
@@ -226,12 +252,27 @@ func begin(hwnd uintptr, cfg settings, game string, history *ring) *session {
 	}
 	if in != nil {
 		go func() {
-			feedAudio(in, s.muted, hwnd, cfg, &s.meter, start, origin)
 			// A lost PCM clock must not leave a live stream with an ended audio track.
-			c.Process.Kill()
+			if err := feedAudio(in, s.muted, hwnd, cfg, &s.meter, start, origin); err != nil {
+				s.kill(err.Error())
+			}
 		}()
 	}
-	go func() { s.read(out); c.Process.Kill(); c.Wait(); close(s.done) }()
+	go func() {
+		err := s.read(out)
+		if errors.Is(err, io.EOF) || errors.Is(err, os.ErrClosed) {
+			// FFmpeg ended by itself, so its exit code says more.
+			if err = c.Wait(); err != nil {
+				s.end("FFmpeg ended: " + err.Error())
+			} else {
+				s.end("FFmpeg ended by itself")
+			}
+		} else {
+			s.kill("unreadable video from FFmpeg: " + err.Error())
+			c.Wait()
+		}
+		close(s.done)
+	}()
 	return s
 }
 func ready() {
@@ -301,10 +342,9 @@ func ready() {
 	previous := ""
 	stop := func() {
 		if s != nil {
-			if s.c.Process != nil {
-				s.c.Process.Kill()
-			}
+			s.kill("stopped by Replay150")
 			<-s.done
+			writeLog("capture stopped after %.1f s, %d s buffered", time.Since(s.begun).Seconds(), s.buffered())
 			s = nil
 		}
 	}
@@ -358,7 +398,9 @@ func ready() {
 		setLast("Removed " + gameLabel(path))
 		return nil
 	}
+	var why string // The last capture failure.
 	logEvent := func(event string) {
+		writeLog("%s", event)
 		if len(events) >= 40 {
 			events = events[1:]
 		}
@@ -798,6 +840,7 @@ func ready() {
 				}
 				actual := effective
 				actual.Encoder = encoders[index]
+				writeLog("capture starting: %s, %s, encoder %s, height %d, %d FPS, %d Mbps, codec %d, audio %d kbps, source %d, mic %d, shape %d, window %v", currentVersion, filepath.Base(game), captureName(actual.Encoder), actual.Height, actual.FPS, actual.Mbps, actual.Codec, actual.AudioKbps, actual.Source, actual.Mic, actual.Shape, windowSize(h))
 				s = begin(h, actual, game, history)
 			}
 			ok := false
@@ -815,15 +858,24 @@ func ready() {
 				select {
 				case <-s.done:
 					failed = h
-					logEvent("capture exited, retry scheduled")
+					why = s.ended()
+					logEvent("capture failed: " + why)
+					writeLog("  ran %.1f s on %s, %d s buffered", time.Since(s.begun).Seconds(), captureName(s.encoder), s.buffered())
+					if text := strings.TrimSpace(s.said.String()); text != "" {
+						writeLog("  FFmpeg said:\r\n%s", text)
+					} else {
+						writeLog("  FFmpeg printed nothing")
+					}
 					attempts++
 					retry = time.Now().Add(captureDelay(attempts))
-					lastProblem = "Capture failed | see capture.log"
+					lastProblem = "Capture failed | " + why
 					if !s.verified && index+1 < len(encoders) {
 						index++
 						retry = time.Now()
 						attempts = 1
 						systray.Notify("Retrying capture", captureName(encoders[index]), false)
+					} else if !s.verified {
+						index = 0 // Every encoder failed, so start over rather than stay on the last one.
 					}
 					if s.buffered() > 0 && (recent == nil || s.verified) {
 						recent = s
@@ -839,13 +891,11 @@ func ready() {
 						label = "No frames | try borderless window"
 						if time.Since(started) > 20*time.Second {
 							logEvent("no fresh video frames, restarting capture")
-							if s.c.Process != nil {
-								s.c.Process.Kill()
-							}
+							s.kill("no video frames for 20 s")
 						}
 					}
 					if ok && !s.verified && time.Since(started) > 25*time.Second && index+1 < len(encoders) {
-						s.c.Process.Kill()
+						s.kill("no readable picture after 25 s")
 					}
 					if ok && !s.verified {
 						select {
@@ -855,6 +905,7 @@ func ready() {
 								s.checkAfter = time.Now().Add(10 * time.Second)
 							} else {
 								s.verified = true
+								writeLog("recording: first picture checked after %.1f s", time.Since(started).Seconds())
 							}
 						default:
 						}
@@ -915,7 +966,7 @@ func ready() {
 				if seconds < 1 {
 					seconds = 1
 				}
-				label = fmt.Sprintf("Capture stopped | retry %d in %ds", attempts, seconds)
+				label = fmt.Sprintf("Capture stopped | %s | retry %d in %d s", why, attempts, seconds)
 			}
 			if h == 0 && !paused {
 				if lastProblem != "" {
@@ -1087,8 +1138,8 @@ func (s *session) monitor(cfg settings, busy bool) string {
 		} else {
 			s.staticSamples = 0
 		}
-		if s.staticSamples == 2 && warning == errUndecodable.Error() && s.c.Process != nil {
-			s.c.Process.Kill()
+		if s.staticSamples == 2 && warning == errUndecodable.Error() {
+			s.kill("the recorded video cannot be decoded")
 		}
 		if s.staticSamples >= 2 && s.warning != warning {
 			systray.Notify("Check your replay", warning, false)

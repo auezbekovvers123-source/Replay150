@@ -1,4 +1,4 @@
-# Replay150 Studio 0.2.16 Preview
+# Replay150 Studio 0.2.17 Preview
 
 The Windows x64 build was cross-compiled on Linux. No Windows hardware measurements were collected.
 
@@ -6,7 +6,7 @@ The Windows x64 build was cross-compiled on Linux. No Windows hardware measureme
 
 Use Go, FFmpeg and ffprobe on Linux. Run from the source directory.
 
-    go test -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go profiles.go gallery.go library.go health.go sound.go player.go player_test.go library_test.go studio_next_test.go maintenance.go maintenance_test.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_test.go bench_stats.go bench_stats_test.go desktop.go desktop_test.go sync_test.go glass.go status.go glass_test.go
+    go test -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go profiles.go gallery.go library.go health.go sound.go player.go player_test.go capture_start_test.go library_test.go studio_next_test.go maintenance.go maintenance_test.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_test.go bench_stats.go bench_stats_test.go desktop.go desktop_test.go sync_test.go glass.go status.go glass_test.go
 
 Tests cover settings, encoder argument generation, audio clock catch-up, silent 60 FPS MP4, stale settings, header-only input, three queued saves, and 7,200 accelerated segment insertions. Synthetic clips use software encoding for testing. The shipping recording path remains hardware-only.
 
@@ -22,7 +22,7 @@ Tests cover settings, encoder argument generation, audio clock catch-up, silent 
 7. With a remembered game focused, move between monitors and resume from sleep. Verify fresh footage, successful playback and separate microphone audio after reconnecting USB headphones. Check that static menus do not restart FFmpeg.
 8. Test Settings > App with a disposable clip folder. Check that cleanup is off by default, confirmation can be cancelled, and unrelated files, earlier clips and trims stay untouched. Inspect the exported JSON for private information. Unplug and reconnect at 60 FPS with battery saver on, then off.
 
-## 0.2.16 Studio checks
+## 0.2.17 Studio checks
 
 - Register two games. Set Source and 60 FPS on one, leave the other global. Restart, verify inheritance, change the inactive profile and confirm the active buffer survives. Check game switching and reset.
 - At 100%, 125% and 150% Windows scaling, navigate by keyboard. Check a large library, rapid scrolling, deletion during preview, changing folders and closing Studio during decoding.
@@ -74,6 +74,11 @@ after relaunch. Repeat with startup enabled and with an active trim.
 - Open Settings, make an edit, then change another setting from the tray. Applying the stale form should fail until Discard.
 - Check keyboard navigation, a saved clip in the default player, a trimmed copy, removing a remembered game and startup preferences. Test at different display scales.
 - Use a continuous test tone and a separate microphone track. Check both tracks for gaps while saving clips, under load and after reconnecting an audio device.
+
+## Capture start in 0.2.17
+
+- Restart Windows, start a large game at once and focus it while it loads. Capture must begin, and `capture.log` must show `recording: first picture checked`.
+- Force a failure, for example with a wrong encoder. Home and `capture.log` must both give the reason, and earlier attempts must stay in the log.
 
 ## Clip player and window in 0.2.16
 

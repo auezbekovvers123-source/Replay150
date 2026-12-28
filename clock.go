@@ -107,49 +107,76 @@ func dueBlocks(elapsed time.Duration, sent int64) int64 {
 	return int64((elapsed-audioReserve)/(10*time.Millisecond))-sent
 }
 
-// A slow encoder may queue up to 500 ms. It cannot block either device.
-type pcmBlock struct {
-	data [2*blockBytes]byte
-	n    int
-}
+// How far the encoder may fall behind before a restart is worth it. Starting
+// FFmpeg and its GPU capture can take seconds on a busy PC, and a loading game
+// can hold it up later. Sound waits here meanwhile and stays in step, because
+// its timing comes from the sample count.
+const audioPatience = 15 * time.Second
+const maxQueued = int64(audioPatience / (10 * time.Millisecond))
+
 type pcmQueue struct {
-	blocks chan pcmBlock
+	mu     sync.Mutex
+	more   *sync.Cond
+	blocks [][]byte
+	closed bool
+	failed error
 	done   chan struct{}
 }
 
 func newPCMQueue(dst io.WriteCloser) *pcmQueue {
-	q := &pcmQueue{make(chan pcmBlock, 50), make(chan struct{})}
+	q := &pcmQueue{done: make(chan struct{})}
+	q.more = sync.NewCond(&q.mu)
 	go func() {
 		defer close(q.done)
 		defer dst.Close()
-		for b := range q.blocks {
-			n, e := dst.Write(b.data[:b.n])
-			if e != nil || n != b.n {
+		for {
+			q.mu.Lock()
+			for len(q.blocks) == 0 && !q.closed {
+				q.more.Wait()
+			}
+			if len(q.blocks) == 0 {
+				q.mu.Unlock()
+				return
+			}
+			b := q.blocks[0]
+			q.blocks[0] = nil
+			q.blocks = q.blocks[1:]
+			q.mu.Unlock()
+			if n, e := dst.Write(b); e != nil || n != len(b) {
+				if e == nil {
+					e = io.ErrShortWrite
+				}
+				q.mu.Lock()
+				q.failed, q.blocks = e, nil
+				q.mu.Unlock()
 				return
 			}
 		}
 	}()
 	return q
 }
-func (q *pcmQueue) Write(data []byte) (int, error) {
-	written := 0
-	for len(data) > 0 {
-		var b pcmBlock
-		b.n = copy(b.data[:], data)
-		select {
-		case <-q.done:
-			return written, io.ErrClosedPipe
-		case q.blocks <- b:
-			written += b.n
-			data = data[b.n:]
-		default:
-			return written, errors.New("encoder audio queue stalled")
-		}
-	}
-	return written, nil
-}
-func (q *pcmQueue) Close() error { close(q.blocks); return nil }
 
+// Write never waits for the encoder.
+func (q *pcmQueue) Write(data []byte) (int, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.failed != nil || q.closed {
+		return 0, fmt.Errorf("FFmpeg stopped reading sound (%v)", q.failed)
+	}
+	if int64(len(q.blocks)) >= maxQueued {
+		return 0, errors.New("FFmpeg read no sound for 15 s")
+	}
+	q.blocks = append(q.blocks, append([]byte(nil), data...))
+	q.more.Signal()
+	return len(data), nil
+}
+func (q *pcmQueue) Close() error {
+	q.mu.Lock()
+	q.closed = true
+	q.more.Signal()
+	q.mu.Unlock()
+	return nil
+}
 
 func captureDelay(attempt int) time.Duration {
 	if attempt < 1 { return 2*time.Second }

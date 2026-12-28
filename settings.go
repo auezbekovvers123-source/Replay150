@@ -99,7 +99,7 @@ var encoderNames = []string{"NVIDIA NVENC", "AMD Radeon (AMF)", "AMD AMF Compati
 // start, which keeps both tracks beginning at zero.
 func syncVideo(fps int, origin time.Time) string {
 	delay := fmt.Sprintf("(RTCTIME-%d)/1000000/TB-PTS", origin.UnixMicro())
-	return fmt.Sprintf("setpts='st(0,if(eq(N,0),min(%s,5/TB),if(lt(N,30),min(ld(0),%s),ld(0))));max(0,PTS+ld(0))',fps=fps=%d:start_time=0", delay, delay, fps)
+	return fmt.Sprintf("setpts='st(0,if(eq(N,0),min(%s,15/TB),if(lt(N,30),min(ld(0),%s),ld(0))));max(0,PTS+ld(0))',fps=fps=%d:start_time=0", delay, delay, fps)
 }
 
 func (c settings) args(hwnd uintptr, origin time.Time) []string {

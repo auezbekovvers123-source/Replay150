@@ -27,6 +27,10 @@ func statusLine(label string) string {
 	case "Game unfocused":
 		head = "Game in the background"
 	}
+	if head == "Capture stopped" || head == "Capture failed" {
+		// The reason comes from the recorder. The full text is in capture.log.
+		return strings.Join(parts, ". ")
+	}
 	if len(parts) > 1 && parts[1] != "" {
 		head += ". " + strings.ToUpper(parts[1][:1]) + parts[1][1:]
 	}

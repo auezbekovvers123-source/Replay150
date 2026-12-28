@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"runtime"
 	"syscall"
@@ -165,7 +166,7 @@ func keepDevice(stop <-chan struct{}, track *trackClock, hwnd uintptr, mic bool,
 	}
 }
 
-func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings, meter *peakMeter, start time.Time, origin int64) {
+func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings, meter *peakMeter, start time.Time, origin int64) error {
 	var left, right int
 	if c.Source == 0 {
 		hwnd = 0
@@ -187,8 +188,8 @@ func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings, m
 	defer tick.Stop()
 	for range tick.C {
 		due := dueBlocks(time.Since(start), sent)
-		if due > 100 {
-			return
+		if due > maxQueued { // The PC slept, or this process was frozen.
+			return fmt.Errorf("sound fell %d s behind", due/100)
 		}
 		for ; due > 0; due-- {
 			playOK := playback.take(a[:])
@@ -226,9 +227,10 @@ func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings, m
 				}
 			}
 			if _, err := w.Write(data); err != nil {
-				return
+				return err
 			}
 			sent++
 		}
 	}
+	return nil
 }
