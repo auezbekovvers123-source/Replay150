@@ -151,6 +151,8 @@ type session struct {
 	lag                 bool
 	lastSample          string
 	staticSamples       int
+	clean               int // Consecutive healthy checks.
+	lastScan            time.Time
 }
 
 func begin(hwnd uintptr, cfg settings, game string, history *ring) *session {
@@ -255,6 +257,7 @@ func ready() {
 	logs := systray.AddMenuItem("Open app folder and log", "")
 
 	games := loadGames()
+	library := &clipIndex{path: join(home, "clips.json")}
 	profilePath := join(home, "profiles.json")
 	profiles := readProfiles(profilePath, games)
 	var plannedGame string
@@ -316,7 +319,8 @@ func ready() {
 	}
 	queue := func(a *session, sample bool) {
 		if pending >= cap(jobs) {
-			systray.Notify("Replay queue full", "Three saves in progress. Try again shortly.", false)
+			systray.Notify("Replay queue full", "Three saves in progress. Try again shortly.", cfg.SaveSound == 1)
+			signal(cfg, failedTone)
 			setLast("Save skipped | queue full")
 			return
 		}
@@ -326,6 +330,11 @@ func ready() {
 		}
 		lastStamp = stamp
 		name := stamp.Format("2006-01-02 15-04-05.000")
+		length := a.buffered()
+		if sample && length > testSeconds {
+			length = testSeconds
+		}
+		details := func(c *clipInfo) { c.Game, c.Seconds = gameLabel(a.game), length }
 		tail := 0
 		if sample {
 			name += " test"
@@ -339,11 +348,13 @@ func ready() {
 			if err := write(); err != nil {
 				return err
 			}
+			// Missing details only affect how the library labels this clip.
+			library.update(name, details)
 			if limit > 0 {
 				removed, err := maintainClips(join(home, "managed-clips.json"), dir, name, int64(limit)*1000000000, func() bool {
 					current := loadSettings(settingsPath)
 					return current.StorageGB == limit && clipFolder(current) == dir
-				})
+				}, library.protected)
 				msg := ""
 				if err != nil {
 					msg = "Clip saved. Automatic cleanup could not finish."
@@ -372,13 +383,15 @@ func ready() {
 		if res.err != nil {
 			setLast("Save failed")
 			logEvent("save failed")
+			signal(cfg, failedTone)
 			go ask(res.err.Error(), 16)
 			return
 		}
 		logEvent(fmt.Sprintf("save completed in %d ms", res.elapsed.Milliseconds()))
 		setLast(fmt.Sprintf("Saved %s in %d ms", res.name, res.elapsed.Milliseconds()))
+		signal(cfg, savedTone)
 		if cfg.Notice != 0 {
-			systray.Notify("Replay saved", res.name, cfg.Notice == 2)
+			systray.Notify("Replay saved", res.name, cfg.Notice == 2 || cfg.SaveSound == 1)
 		}
 	}
 	active := false
@@ -574,6 +587,12 @@ func ready() {
 						attempts = 0
 					}
 				}
+			case "clip":
+				if _, err := panelClip(clipFolder(cfg), q.Name); err != nil {
+					problem = err
+				} else {
+					problem = library.update(q.Name, func(c *clipInfo) { c.Title, c.Favorite = cleanTitle(q.Clip.Title), q.Clip.Favorite })
+				}
 			case "remove":
 				if games[q.Name] {
 					delete(games, q.Name)
@@ -610,6 +629,9 @@ func ready() {
 			}
 			result := panelState{Config: cfg, Status: previous, Last: lastText, Game: lastGame, Encoder: captureName(encoders[index]), Pending: pending, Startup: auto, Paused: paused, Folder: clipFolder(cfg), PID: os.Getpid()}
 			result.Profiles = profiles
+			if q.Action == "clip" || q.Action == "clips" {
+				result.Clips = library.all()
+			}
 			result.Effective = cfg
 			result.Testing = test != nil
 			result.Levels = "Audio off"
@@ -954,6 +976,7 @@ func ready() {
 			if a == nil {
 				msg := "No replay available. " + previous
 				setLast("Save failed | " + previous)
+				signal(cfg, failedTone)
 				go ask(msg+"\n\nKeep the game focused for 15 seconds. For Valorant try Windowed Fullscreen. Check capture.log in the app folder if this continues.", 48)
 				continue
 			}
@@ -983,6 +1006,20 @@ func remuxCommand(args ...string) *exec.Cmd {
 	return c
 }
 
+// Health checks can wait for idle CPU time. Saves keep a higher priority.
+func healthCommand(args ...string) *exec.Cmd {
+	c := remuxCommand(args...)
+	c.SysProcAttr.CreationFlags = 0x40 // IDLE_PRIORITY_CLASS
+	return c
+}
+
+// The tone is played from memory and never waits for the audio device.
+func signal(cfg settings, wav []byte) {
+	if cfg.SaveSound == 1 {
+		syscall.NewLazyDLL("winmm.dll").NewProc("PlaySoundW").Call(uintptr(unsafe.Pointer(&wav[0])), 0, 7) // ASYNC | NODEFAULT | MEMORY
+	}
+}
+
 // Sparse checks keep video decoding off the capture thread. Still menus
 // can look frozen, so a static frame alone never triggers a restart.
 func (s *session) monitor(cfg settings, busy bool) string {
@@ -1004,7 +1041,9 @@ func (s *session) monitor(cfg settings, busy bool) string {
 	}
 	select {
 	case warning := <-s.health:
+		s.clean++
 		if warning != "" {
+			s.clean = 0
 			if warning != s.lastSample {
 				s.staticSamples = 0
 			}
@@ -1022,14 +1061,16 @@ func (s *session) monitor(cfg settings, busy bool) string {
 		if s.staticSamples >= 2 || warning == "" {
 			s.warning = warning
 		}
-		s.nextScan = time.Now().Add(25 * time.Second)
+		s.nextScan = time.Now().Add(healthDelay(s.clean))
+		s.lastScan = time.Now()
 	default:
 	}
-	if !busy && !s.changeRate && !s.nextScan.IsZero() && time.Now().After(s.nextScan) {
+	early := !s.nextScan.IsZero() && time.Since(s.lastScan) > healthMinimum && s.sizeDropped()
+	if !busy && !s.changeRate && !s.nextScan.IsZero() && (early || time.Now().After(s.nextScan)) {
 		s.nextScan = time.Time{}
 		go func() {
 			msg := ""
-			if err := s.motionCheck(remuxCommand); err != nil {
+			if err := s.motionCheck(healthCommand); err != nil {
 				msg = err.Error()
 			}
 			s.health <- msg

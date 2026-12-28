@@ -122,6 +122,9 @@ func (p *playback) seek(t int64) {
 	com(p.player, mfSetPosition, uintptr(unsafe.Pointer(&timeFormat)), uintptr(unsafe.Pointer(&v)))
 }
 func (p *playback) sound() {
+	if p.player == 0 {
+		return
+	}
 	com(p.player, mfSetVolume, uintptr(math.Float32bits(float32(p.volume)/100)))
 	var mute uintptr
 	if p.muted {
@@ -194,6 +197,7 @@ func (d *desk) pollPlayback() {
 		d.text(146, "Single / silent")
 	}
 }
+
 // The seek bar counts tenths of a second.
 func (d *desk) showPosition(t int64) {
 	send(d.controls[150], 0x408, 1, uintptr(d.playback.duration/1000000))
@@ -240,6 +244,15 @@ func (d *desk) playAction(id int) {
 		d.text(68, "Use the audio button to switch between recorded tracks.")
 		return
 	}
+	if id == 145 {
+		p.muted = !p.muted
+		p.sound()
+		d.text(145, "Mute")
+		if p.muted {
+			d.text(145, "Unmute")
+		}
+		return
+	}
 	if p.player == 0 || !p.opening.IsZero() {
 		return
 	}
@@ -257,22 +270,6 @@ func (d *desk) playAction(id int) {
 		p.seek(p.position - 50000000)
 	case 142:
 		p.seek(p.position + 50000000)
-	case 143, 144, 145:
-		if id == 143 && p.volume > 0 {
-			p.volume -= 10
-		}
-		if id == 144 && p.volume < 100 {
-			p.volume += 10
-		}
-		if id == 145 {
-			p.muted = !p.muted
-		}
-		p.sound()
-		if p.muted {
-			d.text(145, "Unmute")
-		} else {
-			d.text(145, fmt.Sprintf("Mute %d%%", p.volume))
-		}
 	case 146:
 		d.text(68, "This clip has no separate microphone track.")
 	}

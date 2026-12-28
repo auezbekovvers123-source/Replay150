@@ -12,6 +12,8 @@ Open Games to customize video settings per remembered executable.
 Global fields follow Recording. Save first before changing an active profile.
 In Clips, select a replay and choose Play. Use the audio button for dual-track
 clips. If Windows cannot decode the clip, choose Open externally.
+Favorites are kept by automatic cleanup. Delete uses the Recycle Bin.
+Save sound in Recording plays a tone after each save. It starts off.
 
 2.2 capture changes
 Source resolution keeps the initial game window size rounded down to even
@@ -71,7 +73,7 @@ recording sources, Controls for hotkeys, Storage for the save folder and
 Clips for playback and trimming. Discard reverts unsaved changes.
 The embedded Geist font is licensed under the SIL OFL (Geist-License.txt).
 
-The Performance, Smooth 60 and High detail buttons change resolution,
+The Performance, Balanced and Quality buttons change resolution,
 frame rate and bitrate. Apply settings to save. Alt + F1 through F12 (except F4)
 saves and Ctrl + Alt + F1 through F12 (except F4) registers a game, with one key
 chosen per action. Other apps may reserve keys. Windows settings and

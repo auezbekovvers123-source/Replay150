@@ -48,6 +48,7 @@ type desk struct {
 	profileBase   videoProfile
 	profileGlobal settings
 
+	fieldBrush                                   uintptr
 	w, instance, bg, normal, bold, heading, hero uintptr
 	tabs                                         [6][]uintptr
 	tab                                          int
@@ -55,6 +56,11 @@ type desk struct {
 	config                                       settings
 	current                                      panelState
 	listings, games                              []string
+	details                                      map[string]clipInfo
+	filter                                       string
+	filters                                      []string
+	optional                                     map[uintptr]*bool // Controls shown only while their section is open.
+	advanced, basic, expanded                    bool
 	listDir                                      string
 	dirty, loading, busy                         bool
 	in                                           *json.Decoder
@@ -78,6 +84,7 @@ func typeface(height, weight int) uintptr {
 	v, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(-height), 0, 0, 0, uintptr(weight), 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(wide("Segoe UI"))))
 	return v
 }
+
 // px converts a 96 DPI layout measurement to the system display scale.
 func (d *desk) px(n int) int { return (n*d.dpi + 48) / 96 }
 
@@ -97,6 +104,10 @@ func (d *desk) add(tab, id int, class, title string, style uintptr, x, y, w, h i
 	}
 	if id != 0 {
 		d.controls[id] = v
+	}
+	if class == "COMBOBOX" {
+		send(v, 0x153, ^uintptr(0), uintptr(d.px(23)))
+		darkCombo(v)
 	}
 	return v
 }
@@ -137,7 +148,7 @@ func (d *desk) show(n int) {
 	for i, set := range d.tabs {
 		for _, w := range set {
 			mode := uintptr(0)
-			if i == n {
+			if open := d.optional[w]; i == n && (open == nil || *open) {
 				mode = 5
 			}
 			win("ShowWindow", w, mode)
@@ -153,8 +164,19 @@ func (d *desk) show(n int) {
 	}
 	d.refresh()
 }
+
+// section ties every control the callback adds on one page to a visibility flag.
+func (d *desk) section(tab int, open *bool, build func()) {
+	n := len(d.tabs[tab])
+	build()
+	for _, w := range d.tabs[tab][n:] {
+		d.optional[w] = open
+	}
+}
 func (d *desk) build() {
 	d.controls = map[int]uintptr{}
+	d.optional = map[uintptr]*bool{}
+	d.basic = true
 	d.normal = typeface(d.px(16), 400)
 	d.bold = typeface(d.px(16), 600)
 	d.heading = typeface(d.px(28), 600)
@@ -170,16 +192,17 @@ func (d *desk) build() {
 	d.label(0, 31, "", 216, 132, 352, 64, d.hero)
 	d.label(0, 38, "", 580, 148, 260, 45, d.bold)
 	d.add(0, 32, "STATIC", "", 0xd, 218, 205, 620, 19, 0)
-	d.label(0, 33, "", 218, 241, 625, 60, 0)
-	d.label(0, 34, "", 218, 302, 625, 30, d.bold)
-	d.label(0, 37, "", 218, 343, 625, 30, 0)
-	d.label(0, 35, "", 218, 388, 625, 56, 0)
+	d.button(0, 40, "Save replay", 218, 246, 186)
+	d.button(0, 41, "Pause and clear", 416, 246, 210)
+	d.button(0, 42, "Open clips", 638, 246, 200)
+	d.label(0, 35, "", 218, 306, 620, 44, 0)
+	d.label(0, 33, "", 218, 356, 620, 26, d.bold)
+	d.label(0, 37, "", 218, 386, 620, 26, 0)
+	d.button(0, 44, "Show details", 218, 424, 186)
+	d.section(0, &d.expanded, func() { d.label(0, 34, "", 218, 474, 620, 48, 0) })
 	d.button(0, 43, "Test clip (10 s)", 635, 24, 203)
-	d.button(0, 40, "Save replay", 218, 463, 186)
-	d.button(0, 41, "Pause and clear", 416, 463, 210)
-	d.button(0, 42, "Open clips", 638, 463, 200)
-	d.label(0, 36, "", 218, 524, 630, 45, 0)
-	d.button(1, 124, "How adaptive works", 630, 24, 208)
+	d.label(0, 36, "", 218, 535, 620, 30, 0)
+	d.button(1, 163, "Advanced settings", 630, 24, 208)
 	d.fields()
 	d.galleryControls()
 	d.profileControls()
@@ -211,22 +234,64 @@ func (d *desk) build() {
 	d.button(5, 93, "Export diagnostics", 218, 505, 252)
 }
 func (d *desk) fields() {
-	names := []string{"Resolution", "Frame rate", "Bitrate", "Replay length", "Audio bitrate", "Mouse cursor", "Encoder", "Codec", "Audio source", "Microphone", "Buffer limit", "Save notification", "Save shortcut", "Game shortcut", "Adaptive recording"}
-	for i, n := range names {
-		x, y := 218+i%3*212, 77+i/3*69
-		d.label(1, 0, n, x, y, 202, 22, 0)
+	names := []string{"Resolution", "Frame rate", "Bitrate", "Replay length", "Audio bitrate", "Mouse cursor", "Encoder", "Codec", "Audio source", "Microphone", "Buffer limit", "Save notification", "Save shortcut", "Game shortcut", "Adaptive recording", "Save sound"}
+	field := func(i, slot, top int) {
+		x, y := 218+slot%3*212, top+slot/3*69
+		d.label(1, 0, names[i], x, y, 202, 22, 0)
 		w := d.add(1, 100+i, "COMBOBOX", "", 0x210003, x, y+23, 200, 290, d.normal)
-		send(w, 0x153, ^uintptr(0), uintptr(d.px(23)))
 		for _, v := range nativeChoices(i) {
 			label := nativeOption(i, v)
 			user.NewProc("SendMessageW").Call(w, 0x143, 0, uintptr(unsafe.Pointer(wide(label))))
 		}
 	}
+	d.section(1, &d.basic, func() {
+		d.label(1, 0, "Quality", 218, 77, 202, 22, 0)
+		for i, p := range qualityPresets {
+			d.button(1, 160+i, p.name, 218+i*212, 100, 200)
+		}
+		d.label(1, 164, "", 218, 145, 620, 24, 0)
+		for slot, i := range []int{3, 4, 8, 9, 11, 15, 12, 13} {
+			field(i, slot, 184)
+		}
+	})
+	d.section(1, &d.advanced, func() {
+		for slot, i := range []int{0, 1, 2, 6, 7, 5, 10, 14} {
+			field(i, slot, 77)
+		}
+		d.button(1, 124, "How adaptive works", 642, 233, 200)
+	})
 	d.label(1, 0, "Clips folder   ·   Leave blank for Videos", 218, 424, 620, 22, 0)
 	d.edit(1, 120, "", 218, 451, 620)
 	d.button(1, 121, "Apply", 218, 498, 116)
 	d.button(1, 122, "Reload", 346, 498, 110)
 	d.label(1, 123, "", 472, 496, 370, 72, 0)
+}
+
+// preset returns the button matching the selected quality fields, or -1.
+func (d *desk) preset() int {
+	var v [3]int
+	for i := range v {
+		k := int(send(d.controls[100+i], 0x147, 0, 0))
+		if vals := nativeChoices(i); k >= 0 && k < len(vals) {
+			v[i] = vals[k]
+		}
+	}
+	for i, p := range qualityPresets {
+		if p.values == v {
+			return i
+		}
+	}
+	return -1
+}
+func (d *desk) showPreset() {
+	text := "Custom quality. See Advanced settings."
+	if i := d.preset(); i >= 0 {
+		text = qualityPresets[i].hint
+	}
+	d.text(164, text)
+	for i := range qualityPresets {
+		win("InvalidateRect", d.controls[160+i], 0, 1)
+	}
 }
 func (d *desk) load(c settings) {
 	d.loading = true
@@ -246,6 +311,7 @@ func (d *desk) load(c settings) {
 	}
 	d.loading = false
 	d.dirty = false
+	d.showPreset()
 	d.text(123, "Desktop audio includes calls. Capture changes clear the buffer.")
 }
 func (d *desk) save() {
@@ -289,13 +355,23 @@ func (d *desk) library() {
 	d.listDir = d.current.Folder
 	d.gallery.keys = make(map[string]thumbnailKey)
 	files, err := os.ReadDir(d.listDir)
+	d.details = d.call(panelRequest{Action: "clips"}).Clips
 	d.listings = nil
+	total, games := 0, map[string]bool{}
 	for i := len(files) - 1; i >= 0; i-- {
 		f := files[i]
 		if f.Type().IsRegular() && clipName.MatchString(f.Name()) {
-			d.listings = append(d.listings, f.Name())
+			total++
+			info := clipDetails(d.details, f.Name())
+			if info.Game != "" {
+				games[info.Game] = true
+			}
+			if clipMatches(info, d.filter) {
+				d.listings = append(d.listings, f.Name())
+			}
 		}
 	}
+	d.showFilters(games)
 	d.list(61, d.listings)
 	kept := false
 	if oldDir == d.listDir && oldName != "" {
@@ -310,20 +386,36 @@ func (d *desk) library() {
 	if !kept {
 		d.selectClip()
 	}
+	d.showDetails()
 	if err != nil {
 		d.text(60, "Cannot read the folder. Check Recording settings.")
 		return
 	}
-	if len(d.listings) == 0 {
+	if len(d.listings) == 0 && total > 0 {
+		d.text(60, fmt.Sprintf("No matches in %d clips", total))
+	} else if len(d.listings) == 0 {
 		d.text(60, fmt.Sprintf("No clips yet. Press Alt + F%d in a registered game.", d.current.Config.SaveKey))
 	} else {
-		d.text(60, fmt.Sprintf("%d saved    /    Newest first", len(d.listings)))
+		d.text(60, fmt.Sprintf("%d of %d clips    /    Newest first", len(d.listings), total))
 	}
 }
 func (d *desk) gameList() {
-	d.games = d.current.Games
+	previous := d.selected(71, d.games)
+	d.games = append([]string(nil), d.current.Games...)
 	sort.Strings(d.games)
-	d.list(71, d.games)
+	labels := make([]string, len(d.games))
+	for i, path := range d.games {
+		labels[i] = gameLabel(path)
+		if _, custom := d.current.Profiles[path]; custom {
+			labels[i] += "   ·   Custom settings"
+		}
+	}
+	d.list(71, labels)
+	for i, path := range d.games {
+		if path == previous {
+			send(d.controls[71], 0x186, uintptr(i), 0)
+		}
+	}
 	d.loadProfile()
 }
 func (d *desk) selected(id int, items []string) string {
@@ -389,7 +481,7 @@ func (d *desk) refresh() {
 		if s.Paused {
 			game = "Capture paused"
 		} else if s.Game != "" && s.Seconds > 0 {
-			game = s.Game
+			game = gameLabel(s.Game)
 		}
 		d.text(38, game)
 		win("InvalidateRect", d.controls[32], 0, 1)
@@ -397,8 +489,10 @@ func (d *desk) refresh() {
 		if s.EffectiveFPS > 0 {
 			fps = s.EffectiveFPS
 		}
-		d.text(33, fmt.Sprintf("%s   ·   %s   ·   %d FPS   ·   %d Mbps\r\n%.1f MB buffered   ·   %s", s.Encoder, optionName(0, c.Height), fps, c.Mbps, float64(s.Bytes)/1e6, nativeOption(7, c.Codec)))
-		d.text(34, d.usage())
+		d.text(33, fmt.Sprintf("%s   ·   %d FPS   ·   %s", optionName(0, c.Height), fps, s.Encoder))
+		if d.expanded {
+			d.text(34, fmt.Sprintf("%d Mbps   ·   %s   ·   %.1f MB buffered\r\n%s", c.Mbps, nativeOption(7, c.Codec), float64(s.Bytes)/1e6, d.usage()))
+		}
 		d.text(35, s.Last)
 		d.text(37, s.Levels)
 		if s.Testing {
@@ -469,8 +563,11 @@ func (d *desk) action(id, code int) {
 	if d.loading || d.busy {
 		return
 	}
-	if (id >= 100 && id < 115 && code == 1) || (id == 120 && code == 0x300) {
+	if (id >= 100 && id < 116 && code == 1) || (id == 120 && code == 0x300) {
 		d.dirty = true
+		if id < 103 {
+			d.showPreset()
+		}
 		d.text(123, "Unsaved changes. Apply to update the recorder.")
 		return
 	}
@@ -489,6 +586,13 @@ func (d *desk) action(id, code int) {
 		d.selectClip()
 		return
 	}
+	if id == 154 && code == 1 {
+		if i := int(send(d.controls[154], 0x147, 0, 0)); i >= 0 && i < len(d.filters) {
+			d.filter = d.filters[i]
+			d.library()
+		}
+		return
+	}
 	if id == 61 && code == 2 {
 		id = 62
 		code = 0
@@ -499,6 +603,32 @@ func (d *desk) action(id, code int) {
 	switch id {
 	case 10, 11, 12, 13, 14, 15:
 		d.show(id - 10)
+	case 44:
+		d.expanded = !d.expanded
+		d.text(44, "Show details")
+		if d.expanded {
+			d.text(44, "Hide details")
+		}
+		d.show(0)
+	case 163:
+		d.advanced = !d.advanced
+		d.basic = !d.advanced
+		d.text(163, "Advanced settings")
+		if d.advanced {
+			d.text(163, "Basic settings")
+		}
+		d.show(1)
+	case 160, 161, 162:
+		for i, v := range qualityPresets[id-160].values {
+			for k, n := range nativeChoices(i) {
+				if n == v {
+					send(d.controls[100+i], 0x14e, uintptr(k), 0)
+				}
+			}
+		}
+		d.dirty = true
+		d.showPreset()
+		d.text(123, "Unsaved changes. Apply to update the recorder.")
 	case 124:
 		d.dialog("Adaptive recording lowers recording FPS when Replay150 repeatedly falls behind. This can reduce load, but motion may look less smooth.\n\n60 or 45 FPS drops to 30. 30 drops to 24. At 24 there is no change. Resolution, bitrate and game settings stay the same.\n\nAfter about a minute of steady capture, Replay150 tries your selected FPS once per buffer. Each switch can leave a brief gap. Completed replay segments stay available.", 0x40)
 	case 40:
@@ -515,7 +645,13 @@ func (d *desk) action(id, code int) {
 		}
 	case 42, 64:
 		d.open(d.current.Folder)
-	case 62, 141, 142, 143, 144, 145, 146, 149:
+	case 151, 152:
+		d.markTrim(id)
+	case 156, 157:
+		d.editClip(id == 157)
+	case 158:
+		d.deleteClip()
+	case 62, 141, 142, 145, 146, 149:
 		d.playAction(id)
 	case 148:
 		path, err := panelClip(d.listDir, d.selected(61, d.listings))
@@ -633,7 +769,7 @@ func (d *desk) draw(item *drawItem) {
 		bg = paper
 		fg = mutedColor
 	}
-	if id == d.tab+10 || id == 40 || id == 121 || id == 62 || id == 75 {
+	if id == d.tab+10 || id == 40 || id == 121 || id == 62 || id == 75 || id >= 160 && id < 163 && id-160 == d.preset() {
 		bg = mint
 		fg = paper
 	}
@@ -670,13 +806,22 @@ func studioProc(w, msg, a, b uintptr) uintptr {
 			paint("SetTextColor", a, mint)
 		}
 		return d.bg
-	case 0x134: // Both list boxes; combo drop-downs keep native colors.
+	case 0x133:
+		paint("SetBkColor", a, fieldColor)
+		paint("SetTextColor", a, textColor)
+		return d.fieldBrush
+	case 0x134: // List boxes and the drop-downs combo boxes forward here.
 		paint("SetBkColor", a, paper)
 		paint("SetTextColor", a, textColor)
 		return d.bg
 	case 0x114:
 		if b != 0 && b == d.controls[150] {
 			d.scrub(int(a & 0xffff))
+			return 0
+		}
+		if b != 0 && b == d.controls[153] {
+			d.playback.volume = int(send(b, 0x400, 0, 0))
+			d.playback.sound()
 			return 0
 		}
 	case 0x2b:
@@ -757,6 +902,7 @@ func nativeStudio() {
 	d.current = d.call(panelRequest{})
 	d.instance, _, _ = kernel.NewProc("GetModuleHandleW").Call(0)
 	d.bg = paint("CreateSolidBrush", paper)
+	d.fieldBrush = paint("CreateSolidBrush", fieldColor)
 	name := wide(panelClass)
 	wc := winClass{instance: d.instance, proc: syscall.NewCallback(studioProc), cursor: win("LoadCursorW", 0, 32512), brush: d.bg, name: uintptr(unsafe.Pointer(name))}
 	wc.size = uint32(unsafe.Sizeof(wc))
@@ -781,6 +927,7 @@ func nativeStudio() {
 		panic(err)
 	}
 	d.w = w
+	darkTitle(w)
 	d.build()
 	d.load(d.current.Config)
 	d.show(0)

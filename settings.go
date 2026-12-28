@@ -9,6 +9,7 @@ import (
 
 type settings struct {
 	BatterySaver                                                                                         bool
+	SaveSound                                                                                            int // Opt-in tone after a save attempt.
 	StorageGB                                                                                            int
 	Adaptive                                                                                             int // 0 keeps the selected frame rate.
 	BufferMB                                                                                             int
@@ -32,7 +33,7 @@ func (c settings) valid() bool {
 	if c.BufferMB != 0 && c.BufferMB != 128 && c.BufferMB != 256 && c.BufferMB != 512 && c.BufferMB != 1024 {
 		return false
 	}
-	if c.Adaptive < 0 || c.Adaptive > 1 || c.Codec < 0 || c.Codec > 1 || c.Source < 0 || c.Source > 1 || c.Mic < 0 || c.Mic > 1 || c.Notice < 0 || c.Notice > 2 || c.SaveKey == 4 || c.SaveKey < 1 || c.SaveKey > 12 || c.GameKey < 1 || c.GameKey > 12 {
+	if c.SaveSound < 0 || c.SaveSound > 1 || c.Adaptive < 0 || c.Adaptive > 1 || c.Codec < 0 || c.Codec > 1 || c.Source < 0 || c.Source > 1 || c.Mic < 0 || c.Mic > 1 || c.Notice < 0 || c.Notice > 2 || c.SaveKey == 4 || c.SaveKey < 1 || c.SaveKey > 12 || c.GameKey < 1 || c.GameKey > 12 {
 		return false
 	}
 	for i, v := range c.fields() {
@@ -156,6 +157,7 @@ func (c settings) recording() settings {
 	c.SaveKey = 0
 	c.GameKey = 0
 	c.Notice = 0
+	c.SaveSound = 0
 	c.Updates = false
 	c.StorageGB = 0
 	c.BatterySaver = false

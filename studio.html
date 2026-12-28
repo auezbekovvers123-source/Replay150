@@ -107,7 +107,7 @@ video{width:100%;display:block;aspect-ratio:16/9;background:#090a0b;border-radiu
 <div class="ruler"><div id="ticks"></div><div class="track"><div id="fill"></div></div><div id="handle"></div>
 <input type="range" id="Seconds" aria-labelledby="duration" min="0" max="7" step="1"><div id="marks"></div></div>
 <h2 class="group">Video quality</h2>
-<div class="presets" aria-label="Quality presets"><button id="light">Performance</button><button id="smooth">Smooth 60</button><button id="high">High detail</button></div>
+<div class="presets" aria-label="Quality presets"><button id="light">Performance</button><button id="smooth">Balanced</button><button id="high">Quality</button></div>
 <div class="grid" id="video"></div><p id="adaptiveHint"></p><label>Battery saver<select id="BatterySaver"><option value="0">Off</option><option value="1">Cap capture at 30 FPS on battery</option></select></label><p>Power changes may briefly interrupt capture. Completed replay segments stay available.</p>
 <h2 class="group">Encoding</h2><div class="grid" id="encoding"></div><p id="encoderHint"></p><p id="codecHint" hidden>HEVC playback requires a compatible player.</p>
 </section>
@@ -178,7 +178,7 @@ function update(){
  for(const [k,[h,f,m]] of Object.entries(presets))$(k).setAttribute('aria-pressed',h===c.Height&&f===c.FPS&&m===c.Mbps)
  const edits=Object.keys(c).filter(k=>saved[k]!==c[k]);const dirty=edits.length>0
  $('apply').disabled=!dirty||isSaving;$('undo').hidden=!dirty
- $('note').textContent=edits.some(k=>!['SaveKey','GameKey','Updates','Notice','Folder','StorageGB','BatterySaver'].includes(k))?'Applying changes clears the active replay buffer.':dirty?'These changes keep your replay.':''
+ $('note').textContent=edits.some(k=>!['SaveKey','GameKey','Updates','Notice','SaveSound','Folder','StorageGB','BatterySaver'].includes(k))?'Applying changes clears the active replay buffer.':dirty?'These changes keep your replay.':''
 }
 async function init(){
  const {Config:c,Choices:a}=await(await get('config')).json()
@@ -209,6 +209,7 @@ async function init(){
  add('keys','SaveKey','Save replay',keys.filter(k=>k!==4),x=>'Alt + F'+x)
  add('keys','GameKey','Register or remove game',keys,x=>'Ctrl + Alt + F'+x)
  add('notices','Notice','Replay saved',[0,1,2],x=>['Off','Windows default','Silent'][x])
+ add('notices','SaveSound','Save sound',[0,1],x=>['Off','On'][x])
  for(const id of [...fields,'Folder','Seconds','Updates','BatterySaver'])$(id).oninput=update
  for(const [id,[h,f,m]] of Object.entries(presets))$(id).onclick=()=>{$('Height').value=h;$('FPS').value=f;$('Mbps').value=m;update()}
  load(c)

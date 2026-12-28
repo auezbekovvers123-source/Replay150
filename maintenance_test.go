@@ -23,7 +23,7 @@ func TestStorageOwnership(t *testing.T) {
 	edited := create("2026-01-01 01-01-01.002.mp4")
 	latest := create("2026-01-01 01-01-01.003 test.mp4")
 	run := func(name string, limit int64, on bool, want int) {
-		n, err := maintainClips(index, dir, name, limit, func() bool { return on })
+		n, err := maintainClips(index, dir, name, limit, func() bool { return on }, func(string) bool { return false })
 		if err != nil || n != want {
 			t.Fatalf("%s removed %d, error %v", name, n, err)
 		}
@@ -99,7 +99,7 @@ func TestCleanupSkipsLockedClip(t *testing.T) {
 	index := filepath.Join(dir, "index.json")
 	names := []string{"2026-01-01 00-00-00.001.mp4", "2026-01-01 00-00-00.002.mp4", "2026-01-01 00-00-00.003.mp4"}
 	save := func(name string, limit int64) (int, error) {
-		return maintainClips(index, dir, name, limit, func() bool { return true })
+		return maintainClips(index, dir, name, limit, func() bool { return true }, func(string) bool { return false })
 	}
 	for _, name := range names {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("12345"), 0600); err != nil {

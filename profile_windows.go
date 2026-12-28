@@ -8,8 +8,7 @@ import (
 
 func (d *desk) profileControls() {
 	d.label(3, 70, "", 218, 78, 620, 46, 0)
-	d.add(3, 71, "LISTBOX", "", 0xb10101, 218, 130, 620, 116, 0)
-	send(d.controls[71], 0x194, 2000, 0)
+	d.add(3, 71, "LISTBOX", "", 0xa10101, 218, 130, 620, 116, 0)
 	d.label(3, 74, "", 218, 256, 625, 27, d.bold)
 	for i, label := range []string{"Resolution", "Frame rate", "Video bitrate", "Encoder", "Codec"} {
 		x, y := 218+i%3*212, 292+i/3*66
@@ -27,7 +26,7 @@ func (d *desk) loadProfile() {
 	d.profileBase = d.current.Profiles[name]
 	d.profileGlobal = d.current.Config
 	global := nativeFields(&d.profileGlobal)
-	d.text(74, "Video settings    /    "+filepath.Base(name))
+	d.text(74, "Video settings    /    "+gameLabel(name))
 	if name == "" {
 		d.text(74, "Select a remembered game")
 	}
@@ -47,7 +46,7 @@ func (d *desk) loadProfile() {
 		}
 		send(w, 0x14e, uintptr(selected), 0)
 	}
-	d.text(77, "Global values follow Recording settings. Audio and privacy apply to every game.")
+	d.text(77, name+"\r\nGlobal values follow Recording settings. Audio and privacy apply to every game.")
 }
 func (d *desk) saveProfile(reset bool) {
 	name := d.selected(71, d.games)
@@ -77,7 +76,7 @@ func (d *desk) saveProfile(reset bool) {
 	}
 	d.sync(panelRequest{Action: "profile", Name: name, Base: d.profileGlobal, ProfileBase: d.profileBase, ProfileNext: p})
 	if d.current.Error == "" {
-		d.loadProfile()
+		d.gameList()
 		d.text(77, "Profile saved for "+filepath.Base(name))
 	}
 }

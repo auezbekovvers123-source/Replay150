@@ -96,6 +96,7 @@ func TestConfigConflict(t *testing.T) {
 	}
 	c := defaults
 	c.Notice = 0
+	c.SaveSound = 1
 	c.SaveKey = 9
 	c.Folder = "test"
 	c.Updates = true

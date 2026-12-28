@@ -16,6 +16,14 @@ The preview cache holds up to twelve 352 × 198 BGRA images in Studio memory. Cl
 
 The window follows the Windows display scale set at sign-in. A recording that cannot be decoded shows No preview. If automatic cleanup cannot delete an old clip because it is open, the clip stays managed and is removed after a later save.
 
+Clips saved from this version show their game and length. Filter by game or favorites, add a title without changing the file name, and move clips to the Recycle Bin. **Set start** and **Set end** copy the current playback time into the trim fields. Titles, games and favorites live locally in clips.json. If that file is damaged, automatic cleanup deletes nothing until it is moved away.
+
+Favorites are never removed by automatic cleanup and do not count toward its limit. Deleting one yourself still works.
+
+**Recording** opens with three quality presets and the common options. Encoder, codec, buffer limit and other video fields are under Advanced settings. **Save sound** is off by default. When on, a short tone confirms a saved or failed replay and the Windows notification becomes silent. With desktop audio recording, the tone can be heard in the next clip.
+
+While a game records, the check that decodes a one-second sample now backs off from every 25 seconds to every 100 seconds when footage is healthy. A sharp drop in segment size triggers an earlier check. These checks run at idle CPU priority. The effect on frame times has not been measured.
+
 ## Reliability tools in 0.2.9
 
 Open **Studio → Tools** for these controls. Battery saver and automatic cleanup start off.

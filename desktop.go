@@ -16,6 +16,7 @@ type panelRequest struct {
 	Action, Name             string
 	Base, Next               settings
 	Start, End               float64
+	Clip                     clipInfo
 	reply                    chan panelState
 }
 type panelState struct {
@@ -29,6 +30,7 @@ type panelState struct {
 	Games                                      []string
 	PID, CapturePID, Seconds, Bytes, Pending   int
 	Paused, Startup                            bool
+	Clips                                      map[string]clipInfo `json:",omitempty"` // Sent only on request.
 }
 
 var desktopRequests = make(chan panelRequest)
@@ -98,14 +100,14 @@ func (q panelRequest) trim(dir string) error {
 }
 
 func nativeFields(c *settings) []*int {
-	return append(c.fields(), &c.Codec, &c.Source, &c.Mic, &c.BufferMB, &c.Notice, &c.SaveKey, &c.GameKey, &c.Adaptive)
+	return append(c.fields(), &c.Codec, &c.Source, &c.Mic, &c.BufferMB, &c.Notice, &c.SaveKey, &c.GameKey, &c.Adaptive, &c.SaveSound)
 }
 func nativeChoices(i int) []int {
 	if i < len(choices) {
 		return choices[i]
 	}
 	switch i {
-	case 7, 8, 9, 14:
+	case 7, 8, 9, 14, 15:
 		return []int{0, 1}
 	case 10:
 		return []int{0, 128, 256, 512, 1024}
@@ -135,6 +137,8 @@ func nativeOption(i, v int) string {
 		return fmt.Sprintf("Alt + F%d", v)
 	case 14:
 		return []string{"Off (fixed FPS)", "On (adaptive FPS)"}[v]
+	case 15:
+		return []string{"Off", "On"}[v]
 	case 13:
 		return fmt.Sprintf("Ctrl + Alt + F%d", v)
 	}
@@ -162,4 +166,13 @@ func optionName(i, n int) string {
 		return "Visible"
 	}
 	return fmt.Sprintf([]string{"%dp", "%d FPS", "%d Mbps", "", "%d kbps"}[i], n)
+}
+
+var qualityPresets = []struct {
+	name, hint string
+	values     [3]int // Resolution, frame rate and bitrate.
+}{
+	{"Performance", "720p, 30 FPS, 4 Mbps. Smallest files and least recording work.", [3]int{720, 30, 4}},
+	{"Balanced", "720p, 60 FPS, 8 Mbps. Smooth motion with moderate files.", [3]int{720, 60, 8}},
+	{"Quality", "1080p, 60 FPS, 12 Mbps. Sharpest preset and the most GPU work.", [3]int{1080, 60, 12}},
 }

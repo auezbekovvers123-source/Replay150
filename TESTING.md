@@ -6,7 +6,7 @@ The Windows x64 build was cross-compiled on Linux. No Windows hardware measureme
 
 Use Go, FFmpeg and ffprobe on Linux. Run from the source directory.
 
-    go test -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go profiles.go gallery.go studio_next_test.go maintenance.go maintenance_test.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_test.go bench_stats.go bench_stats_test.go desktop.go desktop_test.go
+    go test -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go profiles.go gallery.go library.go health.go sound.go library_test.go studio_next_test.go maintenance.go maintenance_test.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_test.go bench_stats.go bench_stats_test.go desktop.go desktop_test.go
 
 Tests cover settings, encoder argument generation, audio clock catch-up, silent 60 FPS MP4, stale settings, header-only input, three queued saves, and 7,200 accelerated segment insertions. Synthetic clips use software encoding for testing. The shipping recording path remains hardware-only.
 
@@ -28,6 +28,11 @@ Tests cover settings, encoder argument generation, audio clock catch-up, silent 
 - At 100%, 125% and 150% Windows scaling, navigate by keyboard. Check a large library, rapid scrolling, deletion during preview, changing folders and closing Studio during decoding.
 - Drag the seek bar while playing and paused. Arrow keys move five seconds and Page Up or Page Down ten. Clicking the playing clip in the list must not stop it.
 - With a small cleanup limit in a disposable folder, preview the oldest clip while saving. Stop, save again and confirm the old clip is then removed.
+- Save in two games and check the game, length and filter. Rename, favorite and delete a clip, including one that is playing. Restore it from the Recycle Bin and confirm its title returns.
+- Pause at two points and use Set start and Set end. Check the trimmed copy.
+- Turn on Save sound. Save in fullscreen, then save with no buffer and confirm the two tones differ.
+- With a small cleanup limit in a disposable folder, favorite the oldest managed clip and confirm later saves keep it.
+- Compare frame-time spikes over ten minutes with 0.2.9. Freeze or cover the game picture and confirm a warning still appears.
 - Play silent, playback-only, dual-track and HEVC clips. Verify both audio choices, pause, skip, mute, stop, external fallback and trim. Check that Stop releases the file and returning to the tray leaves no preview process.
 - Save during playback. Measure closed, open and playing Studio separately from the standalone benchmark.
 
