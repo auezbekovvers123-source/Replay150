@@ -15,23 +15,18 @@ type paintInfo struct {
 	reserved [32]byte
 }
 
-const (
-	fieldColor  = 0x2d2620
-	railColor   = 0x1a1612
-	raised      = 0x39312a
-	raisedHot   = 0x4a4037
-	pressed     = 0x635344
-	mintHot     = 0xd0f5d5
-	chosenRow   = 0x493c2e
-	fieldBorder = 0x85776b // At least 3:1 against the page and the field.
-	railWidth   = 192
-)
-
 // Drop-down lists keep native behavior. Only the closed face is drawn here,
 // because Windows offers no dark classic combo box.
 var comboOriginal uintptr
 var comboHook = syscall.NewCallback(func(w, msg, a, b uintptr) uintptr {
-	if msg == 0x0f {
+	switch msg {
+	case 0x14:
+		return 1
+	case 0x20a: // The wheel must not change a setting by accident.
+		if win("SendMessageW", w, 0x157, 0, 0) == 0 {
+			return 0
+		}
+	case 0x0f:
 		var p paintInfo
 		dc := win("BeginPaint", w, uintptr(unsafe.Pointer(&p)))
 		windowUI.drawCombo(w, dc)
@@ -70,32 +65,43 @@ func (d *desk) write(dc uintptr, r rect, s string, color, font, flags uintptr) {
 func (d *desk) drawCombo(w, dc uintptr) {
 	var r rect
 	win("GetClientRect", w, uintptr(unsafe.Pointer(&r)))
-	focused := win("GetFocus") == w
-	border := uintptr(fieldBorder)
-	if focused {
-		border = mint
+	scene, x0, y0 := d.behind(w)
+	p := scene.image.crop(x0, y0, int(r.right), int(r.bottom))
+	fieldGlass.scaled(d.dpi).pane(p, scene.image, p.x, p.y, p.w, p.h)
+	if win("GetFocus") == w {
+		focused(fieldGlass, d.dpi, p, scene.image)
 	}
-	fillArea(dc, r, border)
-	one := int32(d.px(1))
-	fillArea(dc, rect{r.left + one, r.top + one, r.right - one, r.bottom - one}, fieldColor)
-	text := rect{r.left + int32(d.px(8)), r.top, r.right - int32(d.px(26)), r.bottom}
+	p.put(dc, x0, y0)
+	text := rect{r.left + int32(d.px(12)), r.top, r.right - int32(d.px(28)), r.bottom}
 	color := uintptr(textColor)
 	if win("IsWindowEnabled", w) == 0 {
-		color = 0x6d645c
+		color = offColor
 	}
 	d.write(dc, text, getText(w), color, d.normal, 0x8824)
 	// A stepped chevron avoids depending on an icon font.
-	x, y := r.right-int32(d.px(15)), (r.top+r.bottom)/2-int32(d.px(2))
+	x, y := r.right-int32(d.px(17)), (r.top+r.bottom)/2-int32(d.px(2))
 	for i := int32(0); i < int32(d.px(5)); i++ {
 		half := int32(d.px(5)) - i
 		fillArea(dc, rect{x - half, y + i, x + half, y + i + 1}, mutedColor)
 	}
 }
-func (d *desk) frame(dc uintptr, r rect, color uintptr, n int32) {
-	fillArea(dc, rect{r.left, r.top, r.right, r.top + n}, color)
-	fillArea(dc, rect{r.left, r.bottom - n, r.right, r.bottom}, color)
-	fillArea(dc, rect{r.left, r.top, r.left + n, r.bottom}, color)
-	fillArea(dc, rect{r.right - n, r.top, r.right, r.bottom}, color)
+
+// rowBack draws the well behind a list row and a rounded selection.
+func (d *desk) rowBack(item *drawItem) {
+	r := item.bounds
+	p := newPicture(0, 0, int(r.right-r.left), int(r.bottom-r.top))
+	for i := 0; i < len(p.pix); i += 4 {
+		p.pix[i], p.pix[i+1], p.pix[i+2] = wellColor>>16&255, wellColor>>8&255, wellColor&255
+	}
+	if item.itemState&1 != 0 {
+		g := glass{radius: 10, bevel: 1, tint: chosenRow, fill: 1, rim: 0.7}.scaled(d.dpi)
+		n := d.px(2)
+		g.pane(p, p, n, n, p.w-2*n, p.h-2*n)
+	}
+	if item.itemState&0x210 == 16 {
+		focused(fieldGlass, d.dpi, p, p)
+	}
+	p.put(item.dc, -int(r.left), -int(r.top))
 }
 
 // drawRow draws one line of a list or an open drop-down.
@@ -104,14 +110,11 @@ func (d *desk) drawRow(item *drawItem) {
 	if item.itemState&0x1000 != 0 { // The closed face belongs to drawCombo.
 		return
 	}
-	bg, get := uintptr(railColor), uintptr(0x189)
+	get := uintptr(0x189)
 	if item.kind == 3 {
-		bg, get = fieldColor, 0x148
+		get = 0x148
 	}
-	if item.itemState&1 != 0 {
-		bg = chosenRow
-	}
-	fillArea(dc, r, bg)
+	d.rowBack(item)
 	if item.action == ^uint32(0) {
 		return
 	}
@@ -122,7 +125,7 @@ func (d *desk) drawRow(item *drawItem) {
 	buffer := make([]uint16, size+1)
 	send(item.window, get, uintptr(item.action), uintptr(unsafe.Pointer(&buffer[0])))
 	name, path, _ := strings.Cut(syscall.UTF16ToString(buffer), "\t")
-	r.left += int32(d.px(8))
+	r.left += int32(d.px(12))
 	d.write(dc, r, name, textColor, d.normal, 0x8824)
 	if path != "" {
 		r.left += int32(d.px(190))

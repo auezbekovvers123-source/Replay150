@@ -208,10 +208,17 @@ func (d *desk) pollPlayback() {
 		d.text(146, "Hearing: game")
 	}
 }
+
 // The seek bar counts tenths of a second.
 func (d *desk) showPosition(t int64) {
-	send(d.controls[150], 0x408, 1, uintptr(d.playback.duration/1000000))
-	send(d.controls[150], 0x405, 1, uintptr(t/1000000))
+	w := d.controls[150]
+	length, at := uintptr(d.playback.duration/1000000), uintptr(t/1000000)
+	// Repaint only when the thumb moves, or the bar flickers four times a second.
+	if send(w, 0x402, 0, 0) != length || send(w, 0x400, 0, 0) != at {
+		send(w, 0x408, 0, length)
+		send(w, 0x405, 1, at)
+		win("InvalidateRect", w, 0, 0)
+	}
 	d.text(147, mediaLabel(t)+" / "+mediaLabel(d.playback.duration))
 }
 

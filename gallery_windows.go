@@ -20,56 +20,6 @@ type gallery struct {
 	discarded bool
 }
 
-func (d *desk) galleryControls() {
-	d.playback.volume = 80
-	d.section(2, &d.clipEmpty, func() {
-		d.label(2, 167, "", 218, 110, 620, 28, d.bold)
-		d.caption(2, 168, "", 218, 144, 620, 50)
-		d.button(2, 166, "Open folder", 218, 206, 186)
-	})
-	d.section(2, &d.clipMain, func() {
-		d.caption(2, 60, "", 218, 80, 256, 26)
-		d.add(2, 154, "COMBOBOX", "", 0x210003, 638, 28, 200, 290, d.normal)
-		// Fixed-height owner drawn rows retain standard keyboard navigation.
-		d.add(2, 61, "LISTBOX", "", 0x210151, 218, 110, 256, 412, 0)
-		send(d.controls[61], 0x1a0, 0, uintptr(d.px(58)))
-		d.add(2, 140, "STATIC", "", 0xd, 486, 110, 352, 198, 0)
-		d.add(2, 150, "msctls_trackbar32", "", 0x10010, 482, 314, 268, 28, 0)
-		send(d.controls[150], 0x417, 0, 50)  // Arrow keys move 5 s.
-		send(d.controls[150], 0x415, 0, 100) // Page keys move 10 s.
-		d.caption(2, 147, "", 756, 318, 84, 24)
-		d.button(2, 62, "Play", 486, 346, 72)
-		d.button(2, 141, "−5 s", 562, 346, 50)
-		d.button(2, 142, "+5 s", 616, 346, 50)
-		d.button(2, 145, "Mute", 670, 346, 74)
-		d.add(2, 153, "msctls_trackbar32", "", 0x10010, 748, 351, 92, 28, 0)
-		send(d.controls[153], 0x417, 0, 10)
-		send(d.controls[153], 0x415, 0, 20)
-		send(d.controls[153], 0x405, 1, 80)
-		d.button(2, 157, "Favorite", 486, 395, 112)
-		d.button(2, 159, "Trim", 606, 395, 112)
-		d.button(2, 165, "More", 726, 395, 112)
-		d.label(2, 68, "", 218, 536, 620, 42, 0)
-	})
-	// Only clips with a separate microphone track need this choice.
-	d.section(2, &d.clipTrack, func() { d.button(2, 146, "Audio", 678, 72, 160) })
-	d.section(2, &d.clipTrim, func() {
-		d.button(2, 151, "Set start", 486, 444, 100)
-		d.edit(2, 65, "0", 592, 448, 66)
-		d.button(2, 152, "Set end", 666, 444, 100)
-		d.edit(2, 66, "", 772, 448, 66)
-		d.button(2, 67, "Save trimmed copy", 486, 487, 352)
-	})
-	d.section(2, &d.clipMore, func() {
-		d.edit(2, 155, "", 486, 448, 262)
-		send(d.controls[155], 0xc5, 80, 0)
-		d.button(2, 156, "Rename", 754, 444, 84)
-		d.button(2, 148, "Other player", 486, 487, 136)
-		d.button(2, 64, "Open folder", 628, 487, 118)
-		d.button(2, 158, "Delete", 752, 487, 86)
-	})
-}
-
 const trimHint = "Play the clip, then choose Set start and Set end. Cuts land close to those points."
 
 // Trim and More share one space, so at most one is open.
@@ -77,9 +27,8 @@ func (d *desk) layoutClips() {
 	d.clipTrim = d.clipMain && d.clipPanel == 159
 	d.clipMore = d.clipMain && d.clipPanel == 165
 	d.clipTrack = d.clipMain && d.playback.player != 0 && d.playback.opening.IsZero() && d.playback.dual
+	d.drawScene()
 	d.reveal(2)
-	win("InvalidateRect", d.controls[159], 0, 1)
-	win("InvalidateRect", d.controls[165], 0, 1)
 }
 
 // Rebuild the filter from games present in this folder, keeping the choice.
@@ -292,14 +241,7 @@ func (d *desk) drawClip(item *drawItem) {
 			return
 		}
 		name = d.listings[item.action]
-		bg := uintptr(railColor)
-		if item.itemState&1 != 0 {
-			bg = chosenRow
-		}
-		fillArea(dc, r, bg)
-		if item.itemState&0x210 == 16 {
-			d.frame(dc, r, mint, int32(d.px(2)))
-		}
+		d.rowBack(item)
 		info := clipDetails(d.details, name)
 		title := info.Title
 		if title == "" {
@@ -316,7 +258,7 @@ func (d *desk) drawClip(item *drawItem) {
 		}
 		color := uintptr(textColor)
 		if info.Favorite {
-			title = "★ " + title
+			title = "♥ " + title
 			color = mint
 		}
 		when := name[:16]
@@ -326,14 +268,14 @@ func (d *desk) drawClip(item *drawItem) {
 		if info.Seconds > 0 {
 			when += fmt.Sprintf(" · %d:%02d", info.Seconds/60, info.Seconds%60)
 		}
-		label := rect{r.left + int32(d.px(95)), r.top + int32(d.px(8)), r.right - int32(d.px(4)), r.bottom}
+		label := rect{r.left + int32(d.px(98)), r.top + int32(d.px(9)), r.right - int32(d.px(8)), r.bottom}
 		d.write(dc, label, title, color, d.bold, 0x8820)
 		label.top += int32(d.px(21))
 		d.write(dc, label, when, mutedColor, d.normal, 0x8820)
-		r.left += int32(d.px(5))
-		r.top += int32(d.px(6))
+		r.left += int32(d.px(8))
+		r.top += int32(d.px(8))
 		r.right = r.left + int32(d.px(80))
-		r.bottom = r.top + int32(d.px(45))
+		r.bottom = r.top + int32(d.px(44))
 	} else if d.playback.player != 0 {
 		com(d.playback.player, mfUpdate)
 		return

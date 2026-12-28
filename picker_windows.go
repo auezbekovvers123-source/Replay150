@@ -10,17 +10,6 @@ import (
 
 const pickPage = 6
 
-func (d *desk) pickerControls() {
-	d.label(pickPage, 170, "", 216, 26, 405, 44, d.heading)
-	d.label(pickPage, 172, "", 218, 84, 620, 70, 0)
-	d.add(pickPage, 171, "LISTBOX", "", 0x210151, 218, 170, 620, 196, 0)
-	send(d.controls[171], 0x1a0, 0, uintptr(d.px(32)))
-	d.button(pickPage, 173, "Add game", 218, 384, 200)
-	d.section(pickPage, &d.canCancel, func() { d.button(pickPage, 174, "Back to Games", 430, 384, 200) })
-	d.caption(pickPage, 176, "", 218, 446, 620, 44)
-	d.caption(pickPage, 175, "", 218, 504, 620, 44)
-}
-
 var found []string
 var collectWindow = syscall.NewCallback(func(w, _ uintptr) uintptr {
 	// Top-level, visible, titled and not hidden by the desktop compositor.
@@ -81,7 +70,7 @@ func (d *desk) showRunning() {
 	} else if c.AudioKbps > 0 {
 		audio = "Only the game's audio is recorded."
 	}
-	d.text(175, audio+" The microphone is "+strings.ToLower(nativeOption(9, c.Mic))+". Change this in Recording.")
+	d.text(175, audio+" The microphone is "+strings.ToLower(nativeOption(9, c.Mic))+". Change this in Settings.")
 	previous := d.selected(171, d.running)
 	next := runningApps(d.current.Games)
 	if d.running != nil && strings.Join(next, "\n") == strings.Join(d.running, "\n") {

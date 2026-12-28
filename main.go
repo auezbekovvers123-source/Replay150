@@ -291,6 +291,7 @@ func ready() {
 		}
 	}
 	forget := systray.AddMenuItem("Forget all games", "")
+	forgetAll := make(chan bool, 1)
 	quit := systray.AddMenuItem("Quit Replay150", "")
 	var s *session
 	var target, failed uintptr
@@ -670,6 +671,12 @@ func ready() {
 				}
 			}
 			result := panelState{Config: cfg, Status: previous, Last: lastText, Game: lastGame, Encoder: captureName(encoders[index]), Pending: pending, Startup: auto, Paused: paused, Folder: clipFolder(cfg), PID: os.Getpid()}
+			// The label is rebuilt on the next tick. Do not show the old one after a change.
+			if paused {
+				result.Status = "Paused"
+			} else if previous == "Paused" {
+				result.Status = "Resuming…"
+			}
 			result.Profiles = profiles
 			if q.Action == "clip" || q.Action == "clips" {
 				result.Clips = library.all()
@@ -966,6 +973,13 @@ func ready() {
 			}
 			tell(title, text, wav)
 		case <-forget.ClickedCh:
+			// Ask without holding up the recorder.
+			go func() {
+				if ask("Forget all games and their custom settings?\n\nNothing is recorded until you add a game again. Saved clips stay.", 0x124) {
+					forgetAll <- true
+				}
+			}()
+		case <-forgetAll:
 			lastProblem = ""
 			for name := range profiles {
 				forgetProfile(name)

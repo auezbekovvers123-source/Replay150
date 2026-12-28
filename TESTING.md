@@ -1,4 +1,4 @@
-# Replay150 Studio 0.2.14 Preview
+# Replay150 Studio 0.2.15 Preview
 
 The Windows x64 build was cross-compiled on Linux. No Windows hardware measurements were collected.
 
@@ -6,7 +6,7 @@ The Windows x64 build was cross-compiled on Linux. No Windows hardware measureme
 
 Use Go, FFmpeg and ffprobe on Linux. Run from the source directory.
 
-    go test -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go profiles.go gallery.go library.go health.go sound.go library_test.go studio_next_test.go maintenance.go maintenance_test.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_test.go bench_stats.go bench_stats_test.go desktop.go desktop_test.go sync_test.go
+    go test -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go profiles.go gallery.go library.go health.go sound.go library_test.go studio_next_test.go maintenance.go maintenance_test.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_test.go bench_stats.go bench_stats_test.go desktop.go desktop_test.go sync_test.go glass.go status.go glass_test.go
 
 Tests cover settings, encoder argument generation, audio clock catch-up, silent 60 FPS MP4, stale settings, header-only input, three queued saves, and 7,200 accelerated segment insertions. Synthetic clips use software encoding for testing. The shipping recording path remains hardware-only.
 
@@ -20,9 +20,9 @@ Tests cover settings, encoder argument generation, audio clock catch-up, silent 
 6. Before a stable release test extended play, sleep and resume, disconnected audio devices, unavailable folders, storage exhaustion, exclusive fullscreen and driver recovery. Inspect capture.log and verify actual saved media.
 
 7. With a remembered game focused, move between monitors and resume from sleep. Verify fresh footage, successful playback and separate microphone audio after reconnecting USB headphones. Check that static menus do not restart FFmpeg.
-8. Test Tools with a disposable clip folder. Check that cleanup is off by default, confirmation can be cancelled, and unrelated files, earlier clips and trims stay untouched. Inspect the exported JSON for private information. Unplug and reconnect at 60 FPS with battery saver on, then off.
+8. Test Settings > App with a disposable clip folder. Check that cleanup is off by default, confirmation can be cancelled, and unrelated files, earlier clips and trims stay untouched. Inspect the exported JSON for private information. Unplug and reconnect at 60 FPS with battery saver on, then off.
 
-## 0.2.14 Studio checks
+## 0.2.15 Studio checks
 
 - Register two games. Set Source and 60 FPS on one, leave the other global. Restart, verify inheritance, change the inactive profile and confirm the active buffer survives. Check game switching and reset.
 - At 100%, 125% and 150% Windows scaling, navigate by keyboard. Check a large library, rapid scrolling, deletion during preview, changing folders and closing Studio during decoding.
@@ -32,7 +32,7 @@ Tests cover settings, encoder argument generation, audio clock catch-up, silent 
 - Pause at two points and use Set start and Set end. Check the trimmed copy.
 - Save a clip with clear gunshots. The muzzle flash and the shot should line up. Save again after switching away from the game and back.
 - In a stretched resolution, set Picture shape to match the screen. Circles in the game should look the same in the saved clip.
-- Install fresh. Studio should open on the game picker, list a running game within two seconds and move to Overview after adding it.
+- Install fresh. Studio should open on the game picker, list a running game within two seconds and move to Home after adding it.
 - In fullscreen, save, save with no buffer and add or remove a game with the shortcut. The game must keep focus every time and the tones must differ.
 - With a small cleanup limit in a disposable folder, favorite the oldest managed clip and confirm later saves keep it.
 - Compare frame-time spikes over ten minutes with 0.2.9. Freeze or cover the game picture and confirm a warning still appears.
@@ -71,6 +71,16 @@ after relaunch. Repeat with startup enabled and with an active trim.
 
 - Launch Replay150 from Start, then click the tray icon twice. Expect a single Studio window. Right-click still opens the tray menu.
 - Close Studio and check Task Manager. The window process should exit while the tray recorder remains. Sign out and back in to check background-only startup.
-- Open Recording, make an edit, then change another setting from the tray. Applying the stale form should fail until Reload.
+- Open Settings, make an edit, then change another setting from the tray. Applying the stale form should fail until Discard.
 - Check keyboard navigation, a saved clip in the default player, a trimmed copy, removing a remembered game and startup preferences. Test at different display scales.
 - Use a continuous test tone and a separate microphone track. Check both tracks for gaps while saving clips, under load and after reconnecting an audio device.
+
+## Glass design in 0.2.15
+
+- At 100%, 125% and 150% scale, visit every page and section. Text must be sharp and nothing may overlap or be cut off.
+- Hover, press, Tab and arrow through buttons, switches, sliders, lists and drop-downs. Focus must be visible when using the keyboard.
+- Play a clip. The seek bar must not flicker. Drag it, click it and use the arrow keys.
+- With more than eight clips, check that the list scroll bar is dark.
+- Make a Recording edit, then turn Battery saver on in App. The edit must still be waiting. Apply it.
+- Change a game's video setting, then select another game. Cancel must keep the first game and its edit.
+- In every message, check Enter, Esc and Tab, and that Cancel is the default for anything destructive.

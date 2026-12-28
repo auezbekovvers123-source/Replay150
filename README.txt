@@ -1,4 +1,4 @@
-Replay150 Studio 0.2.14 Preview | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
+Replay150 Studio 0.2.15 Preview | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
 
 Quit any previous Replay150 from its tray icon before updating.
 Run Replay150-Setup.exe and confirm installation once. Free Alt+F10 if
@@ -7,7 +7,7 @@ This beta is unsigned.
 The installer writes to %LOCALAPPDATA%\Replay150 and registers Replay150
 under your Windows account's Run key.
 
-Studio 0.2.14
+Studio 0.2.15
 Open Games to customize video settings per remembered executable.
 Global fields follow Recording. Save first before changing an active profile.
 In Clips, select a replay and choose Play. Use the audio button for dual-track
@@ -33,7 +33,7 @@ samples and falling throughput trigger warnings. Static menus may trigger
 false alarms. A warning alone does not discard the recording.
 
 Reliability changes
-Settings submitted from an outdated Studio page are rejected. Reload and
+Settings submitted from an outdated Studio page are rejected. Discard and
 review the current choices before trying again. If your settings file
 is unreadable, audio defaults to off. Alt+F4 cannot be assigned.
 Notifications, hotkeys, save path and update checks keep the buffer.
@@ -53,9 +53,9 @@ Left-click the tray icon or launch Replay150 from the Start menu.
 Closing Studio releases the window process. The tray app keeps running.
 The recorder still follows the foreground game rule. Switching to Studio
 pauses capture and keeps the previous game buffer for up to 30 seconds.
-Overview shows saved history, recorder CPU and memory, and recent saves.
+Home shows saved history, recorder CPU and memory, and recent saves.
 Recording sets capture quality, sound, keyboard shortcuts and clip location.
-Apply commits changes and Reload discards unapplied edits.
+Apply commits changes and Discard drops unapplied edits.
 Clips plays a replay. Trim sets start and end points and saves a copy. Games lists registered paths.
 Use the in-game shortcut to add a game or remove it from Games.
 Updates manages automatic checks and start at sign-in.
