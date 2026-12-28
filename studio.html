@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Replay150 Studio 0.2.8 Preview</title>
+<title>Replay150 Studio 0.2.9 Preview</title>
 <style>
 @font-face{font-family:Geist;src:url(geist.woff2) format('woff2');font-weight:100 900;font-display:swap}
 :root{color-scheme:dark;--bg:#151618;--rail:#101113;--text:#f3f4f4;--soft:#a5a8ae;--accent:#80e4bc;--surface:#232528;--line:#303236;--hover:#2c2e31}
@@ -108,12 +108,12 @@ video{width:100%;display:block;aspect-ratio:16/9;background:#090a0b;border-radiu
 <input type="range" id="Seconds" aria-labelledby="duration" min="0" max="7" step="1"><div id="marks"></div></div>
 <h2 class="group">Video quality</h2>
 <div class="presets" aria-label="Quality presets"><button id="light">Performance</button><button id="smooth">Smooth 60</button><button id="high">High detail</button></div>
-<div class="grid" id="video"></div><p id="adaptiveHint"></p>
+<div class="grid" id="video"></div><p id="adaptiveHint"></p><label>Battery saver<select id="BatterySaver"><option value="0">Off</option><option value="1">Cap capture at 30 FPS on battery</option></select></label><p>Power changes may briefly interrupt capture. Completed replay segments stay available.</p>
 <h2 class="group">Encoding</h2><div class="grid" id="encoding"></div><p id="encoderHint"></p><p id="codecHint" hidden>HEVC playback requires a compatible player.</p>
 </section>
 <section id="sound" hidden><h2>Playback</h2><div id="audio" class="grid"></div><p id="privacy"></p><h2 class="group">Microphone</h2><div class="grid" id="mic"></div><p id="micHint"></p></section>
 <section id="controls" hidden><h2>Keyboard shortcuts</h2><div class="grid" id="keys"></div><p>Press the game shortcut while playing to register a game. Press it again to remove it.</p><h2 class="group">Notifications</h2><div class="grid" id="notices"><label>Check GitHub daily for updates<select id="Updates"><option value="0">Off</option><option value="1">Notify me</option></select></label></div></section>
-<section id="storage" hidden><h2>Save location</h2><label>Local folder<input id="Folder" maxlength="240" placeholder="Default Videos folder"></label><p>Leave blank to use Videos&#92;Replay150. Existing clips stay in their original folder.</p><h2 class="group">Replay memory</h2><div class="grid" id="limits"></div><p>When the buffer fills, older footage expires early. Active saves and the recorder use additional memory.</p><h2 class="group">Estimated file size</h2><div id="estimate"></div></section>
+<section id="storage" hidden><h2>Save location</h2><label>Local folder<input id="Folder" maxlength="240" placeholder="Default Videos folder"></label><p>Leave blank to use Videos&#92;Replay150. Existing clips stay in their original folder.</p><h2 class="group">Automatic cleanup</h2><div class="grid" id="cleanup"></div><p>After saving, permanently remove the oldest managed clips above the limit. Only clips saved with cleanup on are managed. The newest clip is kept.</p><h2 class="group">Replay memory</h2><div class="grid" id="limits"></div><p>When the buffer fills, older footage expires early. Active saves and the recorder use additional memory.</p><h2 class="group">Estimated file size</h2><div id="estimate"></div></section>
 <section id="clips" hidden><div class="row"><span id="count"></span><button id="refresh">Refresh</button></div>
 <div id="library" hidden><div id="items"></div><div><video controls preload="metadata" id="preview"></video>
 <div id="trimrow"><label>Start (s)<input id="start" type="number" min="0" step=".1" value="0"></label><label>End (s)<input id="end" type="number" min="0" step=".1"></label><button class="primary" id="trim">Save trimmed copy</button></div>
@@ -143,7 +143,7 @@ function add(parent,id,title,values,format=x=>x){
  label.append(s);$(parent).append(label);fields.push(id)
 }
 function read(){
- const c={Seconds:durations[+$('Seconds').value],Folder:$('Folder').value.trim(),Updates:$('Updates').value==='1'}
+ const c={Seconds:durations[+$('Seconds').value],Folder:$('Folder').value.trim(),BatterySaver:$('BatterySaver').value==='1',Updates:$('Updates').value==='1'}
  for(const k of fields)c[k]=+$(k).value
  return c
 }
@@ -151,7 +151,7 @@ function load(c){
  saved=c
  for(const k of fields)$(k).value=c[k]
  $('Seconds').value=durations.indexOf(c.Seconds)
- $('Updates').value=Number(c.Updates);$('Folder').value=c.Folder
+ $('BatterySaver').value=Number(c.BatterySaver);$('Updates').value=Number(c.Updates);$('Folder').value=c.Folder
  $('saveKey').textContent='Alt + F'+c.SaveKey
  $('gameKey').textContent='Ctrl + Alt + F'+c.GameKey
  update()
@@ -178,7 +178,7 @@ function update(){
  for(const [k,[h,f,m]] of Object.entries(presets))$(k).setAttribute('aria-pressed',h===c.Height&&f===c.FPS&&m===c.Mbps)
  const edits=Object.keys(c).filter(k=>saved[k]!==c[k]);const dirty=edits.length>0
  $('apply').disabled=!dirty||isSaving;$('undo').hidden=!dirty
- $('note').textContent=edits.some(k=>!['SaveKey','GameKey','Updates','Notice','Folder'].includes(k))?'Applying changes clears the active replay buffer.':dirty?'These changes keep your replay.':''
+ $('note').textContent=edits.some(k=>!['SaveKey','GameKey','Updates','Notice','Folder','StorageGB','BatterySaver'].includes(k))?'Applying changes clears the active replay buffer.':dirty?'These changes keep your replay.':''
 }
 async function init(){
  const {Config:c,Choices:a}=await(await get('config')).json()
@@ -192,6 +192,7 @@ async function init(){
   let b=document.createElement('button');b.textContent=clock(x);b.style.left=i/7*100+'%'
   b.onclick=()=>{$('Seconds').value=i;update()};$('marks').append(b)
  })
+ add('cleanup','StorageGB','Managed clip limit',[0,5,10,25,50,100],x=>x?x+' GB':'Off')
  add('limits','BufferMB','Buffer limit',[0,128,256,512,1024],x=>x?x+' MB':'Automatic')
  add('video','Height','Resolution',a[0],x=>x?x+'p':'Source')
  add('video','FPS','Frame rate',a[1],x=>x+' FPS')
@@ -208,12 +209,14 @@ async function init(){
  add('keys','SaveKey','Save replay',keys.filter(k=>k!==4),x=>'Alt + F'+x)
  add('keys','GameKey','Register or remove game',keys,x=>'Ctrl + Alt + F'+x)
  add('notices','Notice','Replay saved',[0,1,2],x=>['Off','Windows default','Silent'][x])
- for(const id of [...fields,'Folder','Seconds','Updates'])$(id).oninput=update
+ for(const id of [...fields,'Folder','Seconds','Updates','BatterySaver'])$(id).oninput=update
  for(const [id,[h,f,m]] of Object.entries(presets))$(id).onclick=()=>{$('Height').value=h;$('FPS').value=f;$('Mbps').value=m;update()}
  load(c)
  $('undo').onclick=()=>load(saved)
  $('apply').onclick=async()=>{
-  const data=read();isSaving=true;$('apply').disabled=true;$('note').textContent='Saving…'
+  const data=read()
+  if(data.StorageGB && data.StorageGB!==saved.StorageGB && !confirm('Set a '+data.StorageGB+' GB limit? Older managed clips can be permanently deleted after the next save. Move clips you want to keep to another folder first.'))return
+  isSaving=true;$('apply').disabled=true;$('note').textContent='Saving…'
   try{
    const r=await get('apply',{method:'POST',body:JSON.stringify({Base:saved,Next:data})})
    const text=await r.text();saved=data

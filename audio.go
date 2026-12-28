@@ -18,11 +18,30 @@ func qpcNow() int64 {
 	var ticks, freq int64
 	k.NewProc("QueryPerformanceFrequency").Call(uintptr(unsafe.Pointer(&freq)))
 	k.NewProc("QueryPerformanceCounter").Call(uintptr(unsafe.Pointer(&ticks)))
-	if freq <= 0 { return 0 }
+	if freq <= 0 {
+		return 0
+	}
 	return ticks/freq*10000000 + ticks%freq*10000000/freq
 }
 
-func captureDevice(stop <-chan struct{}, track *trackClock, hwnd uintptr, mic bool, start time.Time, origin int64) {
+// Avoid dereferencing a null endpoint ID when a device vanishes during GetId.
+func endpointID(d *wca.IMMDevice) string {
+	if d == nil {
+		return ""
+	}
+	var p *uint16
+	hr, _, _ := syscall.SyscallN(d.VTable().GetId, uintptr(unsafe.Pointer(d)), uintptr(unsafe.Pointer(&p)))
+	if p == nil {
+		return ""
+	}
+	defer ole.CoTaskMemFree(uintptr(unsafe.Pointer(p)))
+	if int32(hr) < 0 {
+		return ""
+	}
+	return ole.LpOleStrToString(p)
+}
+
+func captureDevice(stop <-chan struct{}, track *trackClock, hwnd uintptr, mic bool, start time.Time, origin int64) (changed bool) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	ole.CoInitializeEx(0, 0)
@@ -61,9 +80,13 @@ func captureDevice(stop <-chan struct{}, track *trackClock, hwnd uintptr, mic bo
 			}
 		}
 	}
-	if capture == nil { return }
+	if capture == nil {
+		return
+	}
 	track.connected(true)
 	defer track.connected(false)
+	currentID := endpointID(device)
+	var polls int
 	var silence [38400]byte
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
@@ -73,45 +96,80 @@ func captureDevice(stop <-chan struct{}, track *trackClock, hwnd uintptr, mic bo
 			return
 		case <-tick.C:
 		}
+		if device != nil && enumerator != nil {
+			polls++
+			if polls >= 100 {
+				polls = 0
+				var next *wca.IMMDevice
+				if enumerator.GetDefaultAudioEndpoint(direction, 0, &next) == nil && next != nil {
+					id := endpointID(next)
+					next.Release()
+					if currentID == "" {
+						currentID = endpointID(device)
+					}
+					if id != "" && currentID != "" && id != currentID {
+						return true
+					}
+				}
+			}
+		}
 		for i := 0; i < 32; i++ {
 			var data *byte
 			var n, flags uint32
 			var stamp uint64
-			if capture.GetNextPacketSize(&n) != nil { return }
-			if n == 0 { break }
-			if capture.GetBuffer(&data, &n, &flags, nil, &stamp) != nil { return }
+			if capture.GetNextPacketSize(&n) != nil {
+				return
+			}
+			if n == 0 {
+				break
+			}
+			if capture.GetBuffer(&data, &n, &flags, nil, &stamp) != nil {
+				return
+			}
 			if n > 9600 {
 				capture.ReleaseBuffer(n)
 				return
 			}
-			now := time.Since(start).Microseconds()*48/1000
-			at := (int64(stamp)-origin)*48/10000
+			now := time.Since(start).Microseconds() * 48 / 1000
+			at := (int64(stamp) - origin) * 48 / 10000
 			if flags&4 != 0 || stamp == 0 || origin == 0 || at > now+480 || at < now-48000 {
 				at = track.estimate(now, int64(n), flags&1 != 0)
 			}
 			pcm := silence[:n*4]
-			if flags&2 == 0 && data != nil { pcm = unsafe.Slice(data, n*4) }
+			if flags&2 == 0 && data != nil {
+				pcm = unsafe.Slice(data, n*4)
+			}
 			track.put(at, pcm, flags&1 != 0)
-			if capture.ReleaseBuffer(n) != nil { return }
+			if capture.ReleaseBuffer(n) != nil {
+				return
+			}
 		}
 	}
 }
 
 func keepDevice(stop <-chan struct{}, track *trackClock, hwnd uintptr, mic bool, start time.Time, origin int64) {
 	for {
-		select { case <-stop: return; default: }
-		captureDevice(stop, track, hwnd, mic, start, origin)
 		select {
 		case <-stop:
 			return
-		case <-time.After(2*time.Second):
+		default:
+		}
+		if captureDevice(stop, track, hwnd, mic, start, origin) {
+			continue
+		}
+		select {
+		case <-stop:
+			return
+		case <-time.After(2 * time.Second):
 		}
 	}
 }
 
 func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings, meter *peakMeter) {
 	var left, right int
-	if c.Source == 0 { hwnd = 0 }
+	if c.Source == 0 {
+		hwnd = 0
+	}
 	w := newPCMQueue(dst)
 	defer w.Close()
 	stop := make(chan struct{})
@@ -120,16 +178,20 @@ func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings, m
 	start := time.Now()
 	var playback, mic trackClock
 	go keepDevice(stop, &playback, hwnd, false, start, origin)
-	if c.Mic == 1 { go keepDevice(stop, &mic, 0, true, start, origin) }
+	if c.Mic == 1 {
+		go keepDevice(stop, &mic, 0, true, start, origin)
+	}
 	var a, b [blockBytes]byte
-	var both [2*blockBytes]byte
+	var both [2 * blockBytes]byte
 	var sent int64
 	warned := false
-	tick := time.NewTicker(10*time.Millisecond)
+	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
 	for range tick.C {
-		due := dueBlocks(time.Since(start),sent)
-		if due > 100 { return }
+		due := dueBlocks(time.Since(start), sent)
+		if due > 100 {
+			return
+		}
 		for ; due > 0; due-- {
 			playOK := playback.take(a[:])
 			online, micOK := playOK, false
@@ -142,10 +204,16 @@ func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings, m
 			}
 			if meter != nil {
 				left = peakPCM(a[:], left)
-				if c.Mic == 1 { right = peakPCM(b[:], right) }
+				if c.Mic == 1 {
+					right = peakPCM(b[:], right)
+				}
 				if sent%100 == 99 {
-					if !playOK { left = -1 }
-					if !micOK { right = -1 }
+					if !playOK {
+						left = -1
+					}
+					if !micOK {
+						right = -1
+					}
 					meter.Lock()
 					meter.playback, meter.mic, meter.ready = left, right, true
 					meter.Unlock()
@@ -159,7 +227,9 @@ func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings, m
 				default:
 				}
 			}
-			if _, err := w.Write(data); err != nil { return }
+			if _, err := w.Write(data); err != nil {
+				return
+			}
 			sent++
 		}
 	}

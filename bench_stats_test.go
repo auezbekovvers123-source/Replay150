@@ -53,28 +53,30 @@ func TestVideoMotion(t *testing.T) {
 		r := &ring{}
 		r.read(bytes.NewReader(b))
 		e = r.motionCheck(ff)
-		if src == "testsrc2" && e != nil || src != "testsrc2" && (e == nil || !strings.Contains(e.Error(), "Frozen")) {
+		if src == "testsrc2" && e != nil || src == "color=black" && e != errBlack || src == "color=blue" && e != errStill {
 			t.Fatalf("%s %v", src, e)
 		}
 	}
 }
 
 func TestAdviceMatchesAuto(t *testing.T) {
-	r := report{AMDCPUConversion: []bool{true,true}}
+	r := report{AMDCPUConversion: []bool{true, true}}
 	for i := 0; i < 3; i++ {
 		r.Runs = append(r.Runs,
-			result{Mode:"NVENC 1080p60", LossPct:4.14, Main:metrics{FPS:504,Low1:265.5}},
-			result{Mode:"AMF 1080p60", LossPct:0.74, Main:metrics{FPS:523,Low1:235.3}},
-			result{Mode:"NVENC 720p30", LossPct:1.98, Main:metrics{FPS:515,Low1:271.3}},
-			result{Mode:"AMF 720p30", LossPct:0.15, Main:metrics{FPS:525,Low1:276.2}})
+			result{Mode: "NVENC 1080p60", LossPct: 4.14, Main: metrics{FPS: 504, Low1: 265.5}},
+			result{Mode: "AMF 1080p60", LossPct: 0.74, Main: metrics{FPS: 523, Low1: 235.3}},
+			result{Mode: "NVENC 720p30", LossPct: 1.98, Main: metrics{FPS: 515, Low1: 271.3}},
+			result{Mode: "AMF 720p30", LossPct: 0.15, Main: metrics{FPS: 525, Low1: 276.2}})
 	}
 	r.recommend()
 	if len(r.Summary) != 2 || r.Summary[0].Choice != captureName(compatibility) || r.Summary[1].Choice != captureName(0) {
 		t.Fatal(r.Summary)
 	}
-	tpl, err := template.New("summary").Funcs(template.FuncMap{"remain": func(x float64) float64 { return 100-x }}).Parse(reportPage)
+	tpl, err := template.New("summary").Funcs(template.FuncMap{"remain": func(x float64) float64 { return 100 - x }}).Parse(reportPage)
 	var buf bytes.Buffer
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := tpl.Execute(&buf, r); err != nil || !strings.Contains(buf.String(), "265.5 / 235.3") {
 		t.Fatal("missing comparison", err)
 	}

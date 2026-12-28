@@ -1,10 +1,20 @@
-# Replay150 Studio 0.2.8 Preview
+# Replay150 Studio 0.2.9 Preview
 
-This branch is under development. Version 0.2.4 follows the older 2.x previews. When a 0.2.8 installer is published, install it manually once over 2.x. The older updater cannot discover a lower version number.
+This branch is under development. Version 0.2.4 follows the older 2.x previews. When a 0.2.9 installer is published, install it manually once over 2.x. The older updater cannot discover a lower version number.
 
 **[Previous 2.3 beta 1 installer · Windows 11 x64](https://raw.githubusercontent.com/auezbekovvers123-source/Replay150/1afb7f9c73daefd48c6f973a474010899214f9ec/Replay150-Setup.exe)** · [Report a bug](https://github.com/auezbekovvers123-source/Replay150/issues/new?template=bug_report.yml) · [Known issues](https://github.com/auezbekovvers123-source/Replay150/issues)
 
 Save the last 2 minutes and 30 seconds of gameplay as an MP4. Replay150 runs in the tray and keeps its rolling buffer in memory. Requires NVIDIA NVENC or AMD Radeon AMF. Recording uses GPU resources and may affect frame rates or battery life.
+
+## Reliability tools in 0.2.9
+
+Open **Studio → Tools** for these controls. Battery saver and automatic cleanup start off.
+
+- Battery saver caps capture at 30 FPS when Windows reports battery power. A power change that changes the cap can briefly interrupt capture. The configured rate remains unchanged.
+- Cleanup permanently deletes the oldest managed MP4s after a successful save, up to the selected limit. Only new clips saved while enabled are tracked, including tests. Previously managed clips can be removed after re-enabling. The newest save stays even if it alone exceeds the limit. Trims, fallback TS files and untracked files are excluded. Move important clips elsewhere before enabling. Changing save folders starts a separate list on the next managed save.
+- Export diagnostics writes Replay150-diagnostics.json in the app folder and opens that folder. The local report includes recorder settings and recent events without paths, media or game names. Review it before attaching it to a bug report.
+
+Desktop and microphone capture follow Windows default device changes. Switching hardware may briefly mute an affected track. Capture checks distinguish black, static and undecodable samples. Two consecutive undecodable samples trigger a restart. Static menus and dark scenes only trigger warnings. A monitor change or a long pause between checks can restart capture, retaining compatible buffered segments.
 
 ## Adaptive recording in 0.2.8
 

@@ -1,4 +1,4 @@
-# Replay150 Studio 0.2.8 Preview
+# Replay150 Studio 0.2.9 Preview
 
 The Windows x64 build was cross-compiled on Linux. No Windows hardware measurements were collected.
 
@@ -6,7 +6,7 @@ The Windows x64 build was cross-compiled on Linux. No Windows hardware measureme
 
 Use Go, FFmpeg and ffprobe on Linux. Run from the source directory.
 
-    go test -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_test.go bench_stats.go bench_stats_test.go desktop.go desktop_test.go
+    go test -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go maintenance.go maintenance_test.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_test.go bench_stats.go bench_stats_test.go desktop.go desktop_test.go
 
 Tests cover settings, encoder argument generation, audio clock catch-up, silent 60 FPS MP4, stale settings, header-only input, three queued saves, and 7,200 accelerated segment insertions. Synthetic clips use software encoding for testing. The shipping recording path remains hardware-only.
 
@@ -18,6 +18,9 @@ Tests cover settings, encoder argument generation, audio clock catch-up, silent 
 4. Change only the notification preference and confirm the buffered duration persists. Open a second Studio page, change audio in the first and confirm stale edits cannot restore it in the other.
 5. Compare the same warm game benchmark three times each with Replay150 closed, NVENC active and AMF active. Keep power, resolution, FPS and graphics settings identical. Compare median FPS, 1% lows, memory and frame-time spikes while saving.
 6. Before a stable release test extended play, sleep and resume, disconnected audio devices, unavailable folders, storage exhaustion, exclusive fullscreen and driver recovery. Inspect capture.log and verify actual saved media.
+
+7. With a remembered game focused, move between monitors and resume from sleep. Verify fresh footage, successful playback and separate microphone audio after reconnecting USB headphones. Check that static menus do not restart FFmpeg.
+8. Test Tools with a disposable clip folder. Check that cleanup is off by default, confirmation can be cancelled, and unrelated files, earlier clips and trims stay untouched. Inspect the exported JSON for private information. Unplug and reconnect at 60 FPS with battery saver on, then off.
 
 ## Updating from 2.1 beta 3
 

@@ -15,7 +15,7 @@ import (
 )
 
 type ring struct {
-	rate adaptiveRate
+	rate             adaptiveRate
 	allocated, limit int
 	sync.Mutex
 	chunks              [][]byte
@@ -149,11 +149,8 @@ func (r *ring) snapshotTail(path string, command func(...string) *exec.Cmd, seco
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 			return fmt.Errorf("cannot open clips folder: %w", err)
 		}
-		parts := make([]io.Reader, len(a))
-		for i, b := range a {
-			parts[i] = bytes.NewReader(b)
-		}
-		err := writeMP4(path, io.MultiReader(parts...), command)
+		stream := segmentStream{chunks: a}
+		err := writeMP4(path, &stream, command)
 		if err == nil {
 			return nil
 		}
@@ -166,6 +163,47 @@ func (r *ring) snapshotTail(path string, command func(...string) *exec.Cmd, seco
 		}
 		return fmt.Errorf("MP4 failed (%v). Replay rescued as %s", err, fallback)
 	}
+}
+
+// Advance a private slice header without altering pinned segments used for TS rescue.
+type segmentStream struct {
+	chunks [][]byte
+	offset int
+}
+
+func (s *segmentStream) advance(n int) {
+	s.offset += n
+	if s.offset == len(s.chunks[0]) {
+		s.chunks = s.chunks[1:]
+		s.offset = 0
+	}
+}
+func (s *segmentStream) Read(p []byte) (int, error) {
+	for len(s.chunks) > 0 {
+		n := copy(p, s.chunks[0][s.offset:])
+		s.advance(n)
+		if n != 0 || len(p) == 0 {
+			return n, nil
+		}
+	}
+	return 0, io.EOF
+}
+
+func (s *segmentStream) WriteTo(w io.Writer) (int64, error) {
+	var total int64
+	for len(s.chunks) > 0 {
+		b := s.chunks[0][s.offset:]
+		n, err := w.Write(b)
+		total += int64(n)
+		s.advance(n)
+		if err != nil {
+			return total, err
+		}
+		if n != len(b) {
+			return total, io.ErrShortWrite
+		}
+	}
+	return total, nil
 }
 func verifyVideo(path string, command func(...string) *exec.Cmd) error {
 	// Sample only the opening frame to bound CPU use while gaming.
@@ -253,6 +291,10 @@ func (r *ring) sample(command func(...string) *exec.Cmd) error {
 }
 
 // Compare decoded frames from the latest complete GOP outside the timed run.
+var errUndecodable = errors.New("Video sample could not be decoded")
+var errBlack = errors.New("Video sample is black")
+var errStill = errors.New("Video sample is still")
+
 func (r *ring) motionCheck(command func(...string) *exec.Cmd) error {
 	r.Lock()
 	if len(r.chunks) == 0 {
@@ -268,7 +310,17 @@ func (r *ring) motionCheck(command func(...string) *exec.Cmd) error {
 	frames, e := c.Output()
 	const size = 64 * 36
 	if e != nil || len(frames) < 3*size {
-		return fmt.Errorf("Too few decodable frames to verify motion")
+		return errUndecodable
+	}
+	black := true
+	for _, pixel := range frames {
+		if pixel > 8 {
+			black = false
+			break
+		}
+	}
+	if black {
+		return errBlack
 	}
 	moving := 0
 	for i := size; i+size <= len(frames); i += size {
@@ -283,7 +335,7 @@ func (r *ring) motionCheck(command func(...string) *exec.Cmd) error {
 		}
 	}
 	if moving < 2 {
-		return fmt.Errorf("Frozen or black video. No reliable motion detected")
+		return errStill
 	}
 	return nil
 }

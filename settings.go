@@ -8,7 +8,9 @@ import (
 )
 
 type settings struct {
-	Adaptive int // 0 keeps the selected frame rate.
+	BatterySaver                                                                                         bool
+	StorageGB                                                                                            int
+	Adaptive                                                                                             int // 0 keeps the selected frame rate.
 	BufferMB                                                                                             int
 	Updates                                                                                              bool
 	Height, FPS, Mbps, Seconds, AudioKbps, Cursor, Encoder, Codec, Source, Mic, Notice, SaveKey, GameKey int
@@ -22,6 +24,11 @@ func (c *settings) fields() []*int {
 	return []*int{&c.Height, &c.FPS, &c.Mbps, &c.Seconds, &c.AudioKbps, &c.Cursor, &c.Encoder}
 }
 func (c settings) valid() bool {
+	switch c.StorageGB {
+	case 0, 5, 10, 25, 50, 100:
+	default:
+		return false
+	}
 	if c.BufferMB != 0 && c.BufferMB != 128 && c.BufferMB != 256 && c.BufferMB != 512 && c.BufferMB != 1024 {
 		return false
 	}
@@ -150,6 +157,8 @@ func (c settings) recording() settings {
 	c.GameKey = 0
 	c.Notice = 0
 	c.Updates = false
+	c.StorageGB = 0
+	c.BatterySaver = false
 	return c
 }
 
@@ -167,12 +176,16 @@ func captureName(id int) string {
 // repeatedly restarting FFmpeg when the selected rate is unsustainable.
 type adaptiveRate struct {
 	reduced, tried bool
-	slow, steady int
+	slow, steady   int
 }
 
 func (a *adaptiveRate) fps(c settings) int {
-	if c.Adaptive == 0 || !a.reduced { return c.FPS }
-	if c.FPS > 30 { return 30 }
+	if c.Adaptive == 0 || !a.reduced {
+		return c.FPS
+	}
+	if c.FPS > 30 {
+		return 30
+	}
 	return 24
 }
 
@@ -181,8 +194,16 @@ func (a *adaptiveRate) observe(c settings, speed float64, busy bool) bool {
 		a.slow, a.steady = 0, 0
 		return false
 	}
-	if speed < 0.80 { a.slow++ } else { a.slow = 0 }
-	if speed >= 0.95 { a.steady++ } else { a.steady = 0 }
+	if speed < 0.80 {
+		a.slow++
+	} else {
+		a.slow = 0
+	}
+	if speed >= 0.95 {
+		a.steady++
+	} else {
+		a.steady = 0
+	}
 	switch {
 	case !a.reduced && a.slow >= 2:
 		a.reduced = true

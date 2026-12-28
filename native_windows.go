@@ -43,7 +43,7 @@ type drawItem struct {
 }
 type desk struct {
 	w, instance, bg, normal, bold, heading, hero uintptr
-	tabs                                         [5][]uintptr
+	tabs                                         [6][]uintptr
 	tab                                          int
 	controls                                     map[int]uintptr
 	config                                       settings
@@ -141,7 +141,7 @@ func (d *desk) build() {
 	d.heading = typeface(28, 600)
 	d.hero = typeface(44, 600)
 	d.label(-1, 1, "Replay150", 24, 24, 180, 44, d.heading)
-	for i, title := range []string{"Overview", "Recording", "Clips", "Games", "Updates"} {
+	for i, title := range []string{"Overview", "Recording", "Clips", "Games", "Updates", "Tools"} {
 		d.button(-1, 10+i, title, 20, 100+i*48, 160)
 		d.label(i, 0, title, 216, 26, 405, 44, d.heading)
 	}
@@ -185,6 +185,24 @@ func (d *desk) build() {
 	d.label(4, 0, "Start the recorder in the tray. This window only opens when requested.", 218, 375, 620, 55, 0)
 	d.button(4, 82, "", 218, 443, 300)
 	d.label(4, 83, "", 218, 509, 615, 54, 0)
+	d.label(5, 0, "Battery saver", 218, 85, 400, 28, d.bold)
+	d.label(5, 0, "Caps capture at 30 FPS on battery. Switching power can leave a brief gap.", 218, 120, 620, 48, 0)
+	d.button(5, 90, "", 218, 164, 270)
+	d.label(5, 0, "Automatic cleanup", 218, 225, 535, 28, d.bold)
+	d.label(5, 0, "After saving, permanently remove the oldest managed clips above the limit. Only clips saved with cleanup on are managed. The newest clip is kept.", 218, 259, 620, 62, 0)
+	combo := d.add(5, 91, "COMBOBOX", "", 0x210003, 218, 326, 216, 240, d.normal)
+	for _, n := range storageLimits {
+		title := "Off"
+		if n > 0 {
+			title = fmt.Sprintf("%d GB", n)
+		}
+		user.NewProc("SendMessageW").Call(combo, 0x143, 0, uintptr(unsafe.Pointer(wide(title))))
+	}
+	d.button(5, 92, "Apply limit", 448, 322, 155)
+	d.label(5, 94, "", 616, 330, 225, 34, 0)
+	d.label(5, 0, "Diagnostics", 218, 393, 600, 26, d.bold)
+	d.label(5, 0, "Save a local report with settings and recent recorder events. No media, game names or paths are included. Nothing is uploaded.", 218, 428, 620, 60, 0)
+	d.button(5, 93, "Export diagnostics", 218, 505, 252)
 }
 func (d *desk) fields() {
 	names := []string{"Resolution", "Frame rate", "Bitrate", "Replay length", "Audio bitrate", "Mouse cursor", "Encoder", "Codec", "Audio source", "Microphone", "Buffer limit", "Save notification", "Save shortcut", "Game shortcut", "Adaptive recording"}
@@ -215,6 +233,11 @@ func (d *desk) load(c settings) {
 		}
 	}
 	d.text(120, c.Folder)
+	for i, n := range storageLimits {
+		if n == c.StorageGB {
+			send(d.controls[91], 0x14e, uintptr(i), 0)
+		}
+	}
 	d.loading = false
 	d.dirty = false
 	d.text(123, "Desktop audio includes calls. Capture changes clear the buffer.")
@@ -335,7 +358,9 @@ func (d *desk) refresh() {
 		d.text(31, fmt.Sprintf("%d:%02d   /   %d:%02d", s.Seconds/60, s.Seconds%60, c.Seconds/60, c.Seconds%60))
 		win("InvalidateRect", d.controls[32], 0, 1)
 		fps := c.FPS
-		if s.EffectiveFPS > 0 { fps = s.EffectiveFPS }
+		if s.EffectiveFPS > 0 {
+			fps = s.EffectiveFPS
+		}
 		d.text(33, fmt.Sprintf("%s   ·   %s   ·   %d FPS   ·   %d Mbps\r\n%.1f MB buffered   ·   %s", s.Encoder, optionName(0, c.Height), fps, c.Mbps, float64(s.Bytes)/1e6, nativeOption(7, c.Codec)))
 		d.text(34, d.usage())
 		d.text(35, s.Last)
@@ -358,6 +383,17 @@ func (d *desk) refresh() {
 		}
 	case 3:
 		d.text(70, fmt.Sprintf("Focus a game and press Ctrl + Alt + F%d to remember it. Press the shortcut again to remove it.\r\n%d remembered games", c.GameKey, len(s.Games)))
+	case 5:
+		if c.BatterySaver {
+			d.text(90, "Turn off battery saver")
+		} else {
+			d.text(90, "Turn on battery saver")
+		}
+		label := "Off"
+		if c.StorageGB > 0 {
+			label = fmt.Sprintf("%d GB", c.StorageGB)
+		}
+		d.text(94, "Current limit    "+label)
 	case 4:
 		if c.Updates {
 			d.text(81, "Turn off automatic checks")
@@ -409,7 +445,7 @@ func (d *desk) action(id, code int) {
 		return
 	}
 	switch id {
-	case 10, 11, 12, 13, 14:
+	case 10, 11, 12, 13, 14, 15:
 		d.show(id - 10)
 	case 124:
 		d.dialog("Adaptive recording lowers recording FPS when Replay150 repeatedly falls behind. This can reduce load, but motion may look less smooth.\n\n60 or 45 FPS drops to 30. 30 drops to 24. At 24 there is no change. Resolution, bitrate and game settings stay the same.\n\nAfter about a minute of steady capture, Replay150 tries your selected FPS once per buffer. Each switch can leave a brief gap. Completed replay segments stay available.", 0x40)
@@ -471,6 +507,30 @@ func (d *desk) action(id, code int) {
 		d.sync(panelRequest{Action: "apply", Base: d.current.Config, Next: c})
 	case 82:
 		d.sync(panelRequest{Action: "startup"})
+	case 90, 92:
+		if d.dirty {
+			d.dialog("Apply or reload Recording changes first.", 48)
+			return
+		}
+		c := d.current.Config
+		if id == 90 {
+			c.BatterySaver = !c.BatterySaver
+		} else {
+			i := int(send(d.controls[91], 0x147, 0, 0))
+			if i < 0 || i >= len(storageLimits) {
+				return
+			}
+			c.StorageGB = storageLimits[i]
+			if c.StorageGB > 0 && c.StorageGB != d.current.Config.StorageGB && !d.dialog(fmt.Sprintf("Set a %d GB limit? After the next save Replay150 can permanently delete older managed clips, including test clips. Move anything you want to keep to another folder first.", c.StorageGB), 0x134) {
+				return
+			}
+		}
+		d.sync(panelRequest{Action: "apply", Base: d.current.Config, Next: c})
+	case 93:
+		d.sync(panelRequest{Action: "diagnostics"})
+		if d.current.Error == "" {
+			d.open(home)
+		}
 	case 121:
 		d.save()
 		d.sync(panelRequest{})
@@ -496,7 +556,7 @@ func (d *desk) draw(item *drawItem) {
 		return
 	}
 	bg, fg := uintptr(0x39312a), uintptr(textColor)
-	if id >= 10 && id < 15 {
+	if id >= 10 && id < 16 {
 		bg = paper
 		fg = mutedColor
 	}

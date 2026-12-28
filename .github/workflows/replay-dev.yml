@@ -1,7 +1,7 @@
 name: Replay150 development checks
 on:
   push:
-    branches: [dev/0.2.8-adaptive]
+    branches: [dev/0.2.9-reliability]
 permissions:
   contents: read
 jobs:
@@ -17,7 +17,7 @@ jobs:
           go-version: '1.23.x'
           cache: false
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg nsis p7zip-full
-      - run: go test -race -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_test.go bench_stats.go bench_stats_test.go desktop.go desktop_test.go
+      - run: go test -race -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go maintenance.go maintenance_test.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_test.go bench_stats.go bench_stats_test.go desktop.go desktop_test.go
       - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -mod=vendor -buildvcs=false -ldflags="-H windowsgui -s -w" -o Replay150.exe .
       - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags benchmark -buildvcs=false -ldflags="-H windowsgui -s -w" -o Replay150-Benchmark.exe bench_counters_windows.go gpu_windows.go audio.go process_windows.go clock.go bench_dx_windows.go bench_stats.go bench_windows.go selection.go settings.go ring.go jobs.go
       - run: test -s Replay150.exe && test -s Replay150-Benchmark.exe
@@ -39,7 +39,7 @@ jobs:
           sha256sum Replay150-Setup.exe Replay150-Benchmark.exe > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Replay150-0.2.8-preview
+          name: Replay150-0.2.9-preview
           path: |
             Replay150-Setup.exe
             Replay150-Benchmark.exe

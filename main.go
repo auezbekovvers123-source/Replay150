@@ -68,7 +68,12 @@ func main() {
 		nativeStudio()
 		return
 	}
-	_, _, e := kernel.NewProc("CreateMutexW").Call(0, 0, uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("Local\\Replay150Solo"))))
+	mutex, _, e := kernel.NewProc("CreateMutexW").Call(0, 0, uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("Local\\Replay150Solo"))))
+	if mutex == 0 {
+		check(fmt.Errorf("Cannot check for another recorder: %v", e))
+		return
+	}
+	defer syscall.CloseHandle(syscall.Handle(mutex))
 	if e == syscall.Errno(183) {
 		wakePanel()
 		return
@@ -104,10 +109,29 @@ func windowSize(hwnd uintptr) (size [2]int32) {
 	return
 }
 
+var powerStatus = kernel.NewProc("GetSystemPowerStatus")
+var monitorWindow = user.NewProc("MonitorFromWindow")
+
+func battery(previous bool) bool {
+	var status [12]byte
+	ok, _, _ := powerStatus.Call(uintptr(unsafe.Pointer(&status[0])))
+	if ok == 0 || status[0] > 1 {
+		return previous
+	}
+	return status[0] == 0
+}
+func displayFor(h uintptr) uintptr {
+	display, _, _ := monitorWindow.Call(h, 2)
+	return display
+}
+
 type session struct {
-	fps int
+	display uintptr
+	ceiling int
+
+	fps        int
 	changeRate bool
-	meter peakMeter
+	meter      peakMeter
 	dimensions [2]int32
 	encoder    int
 	*ring
@@ -125,12 +149,15 @@ type session struct {
 	rateCount           int64
 	warning             string
 	lag                 bool
+	lastSample          string
 	staticSamples       int
 }
 
 func begin(hwnd uintptr, cfg settings, game string, history *ring) *session {
 	s := &session{done: make(chan bool), muted: make(chan bool, 2)}
 	s.game = game
+	s.display = displayFor(hwnd)
+	s.ceiling = cfg.FPS
 	s.encoder = cfg.Encoder
 	if cfg.Height == 0 {
 		s.dimensions = windowSize(hwnd)
@@ -254,6 +281,17 @@ func ready() {
 	go saveWorker(jobs, result)
 	defer close(jobs)
 	var lastStamp time.Time
+	var events []string
+	logEvent := func(event string) {
+		if len(events) >= 40 {
+			events = events[1:]
+		}
+		events = append(events, time.Now().UTC().Format(time.RFC3339)+" "+event)
+	}
+	var lastTick int64
+	var unplugged bool
+	cleanupEvents := make(chan string, 8)
+
 	var test *clipTest
 	cancelTest := func(reason string) {
 		if test != nil {
@@ -268,7 +306,9 @@ func ready() {
 			return
 		}
 		stamp := time.Now().Truncate(time.Millisecond)
-		if !stamp.After(lastStamp) { stamp = lastStamp.Add(time.Millisecond) }
+		if !stamp.After(lastStamp) {
+			stamp = lastStamp.Add(time.Millisecond)
+		}
 		lastStamp = stamp
 		name := stamp.Format("2006-01-02 15-04-05.000")
 		tail := 0
@@ -278,7 +318,32 @@ func ready() {
 		}
 		name += ".mp4"
 		pending++
-		jobs <- saveJob{name, a.snapshotTail(join(clipFolder(cfg), name), remuxCommand, tail)}
+		dir, limit := clipFolder(cfg), cfg.StorageGB
+		write := a.snapshotTail(join(dir, name), remuxCommand, tail)
+		jobs <- saveJob{name, func() error {
+			if err := write(); err != nil {
+				return err
+			}
+			if limit > 0 {
+				removed, err := maintainClips(join(home, "managed-clips.json"), dir, name, int64(limit)*1000000000, func() bool {
+					current := loadSettings(settingsPath)
+					return current.StorageGB == limit && clipFolder(current) == dir
+				})
+				msg := ""
+				if err != nil {
+					msg = "Clip saved. Automatic cleanup could not finish."
+				} else if removed > 0 {
+					msg = fmt.Sprintf("Removed %d old managed clips", removed)
+				}
+				if msg != "" {
+					select {
+					case cleanupEvents <- msg:
+					default:
+					}
+				}
+			}
+			return nil
+		}}
 		setLast(fmt.Sprintf("Saving %s  ·  %d pending", name, pending))
 		save.SetTitle(fmt.Sprintf("Saving %d...", pending))
 	}
@@ -291,9 +356,11 @@ func ready() {
 		}
 		if res.err != nil {
 			setLast("Save failed")
+			logEvent("save failed")
 			go ask(res.err.Error(), 16)
 			return
 		}
+		logEvent(fmt.Sprintf("save completed in %d ms", res.elapsed.Milliseconds()))
 		setLast(fmt.Sprintf("Saved %s in %d ms", res.name, res.elapsed.Milliseconds()))
 		if cfg.Notice != 0 {
 			systray.Notify("Replay saved", res.name, cfg.Notice == 2)
@@ -374,22 +441,35 @@ func ready() {
 	for {
 		idleNow := paused || len(games) == 0
 		if idleNow {
-			if !sleeping { tick.Stop(); sleeping = true }
+			if !sleeping {
+				tick.Stop()
+				sleeping = true
+			}
 			cancelTest("Test cancelled")
-			if paused { previous = "Paused" } else { previous = fmt.Sprintf("Add a game with Ctrl+Alt+F%d", cfg.GameKey) }
+			if paused {
+				previous = "Paused"
+			} else {
+				previous = fmt.Sprintf("Add a game with Ctrl+Alt+F%d", cfg.GameKey)
+			}
 			if idleStatus != previous {
 				idleStatus = previous
 				studioStatus.Store(previous)
 				state.SetTitle(previous)
 				systray.SetTooltip("Replay150 | " + previous)
 			}
-			if active { systray.SetIcon(idle); active = false }
+			if active {
+				systray.SetIcon(idle)
+				active = false
+			}
 		} else if sleeping {
 			idleStatus = ""
 			tick.Reset(time.Second)
 			sleeping = false
 		}
 		select {
+		case msg := <-cleanupEvents:
+			logEvent(msg)
+			systray.Notify("Replay150 storage", msg, true)
 		case <-updateItem.ClickedCh:
 			go checkUpdates(true, updateItem, updateReady)
 		case path := <-updateReady:
@@ -426,6 +506,17 @@ func ready() {
 		case q := <-desktopRequests:
 			var problem error
 			switch q.Action {
+			case "diagnostics":
+				seconds, fps := 0, 0
+				if s != nil {
+					seconds = s.buffered()
+					fps = s.fps
+				}
+				data, err := diagnostics(cfg, captureName(encoders[index]), fps, seconds, attempts, paused, active, events)
+				if err == nil {
+					err = os.WriteFile(join(home, "Replay150-diagnostics.json"), data, 0600)
+				}
+				problem = err
 			case "apply":
 				problem = q.apply(cfg, setConfig)
 			case "save":
@@ -434,7 +525,7 @@ func ready() {
 				if paused || len(games) == 0 {
 					problem = fmt.Errorf("Resume capture and register a game before testing.")
 				} else if test == nil {
-					test = &clipTest{deadline: time.Now().Add(90*time.Second)}
+					test = &clipTest{deadline: time.Now().Add(90 * time.Second)}
 					setLast("Test ready  ·  Focus a remembered game for 10 seconds")
 				}
 			case "cancelTest":
@@ -481,7 +572,9 @@ func ready() {
 			result := panelState{Config: cfg, Status: previous, Last: lastText, Game: lastGame, Encoder: captureName(encoders[index]), Pending: pending, Startup: auto, Paused: paused, Folder: clipFolder(cfg), PID: os.Getpid()}
 			result.Testing = test != nil
 			result.Levels = "Audio off"
-			if cfg.AudioKbps > 0 { result.Levels = "Audio peaks available after capture starts" }
+			if cfg.AudioKbps > 0 {
+				result.Levels = "Audio peaks available after capture starts"
+			}
 			if problem != nil {
 				result.Error = problem.Error()
 			}
@@ -500,7 +593,9 @@ func ready() {
 				result.EffectiveFPS = a.fps
 				if cfg.AudioKbps > 0 {
 					prefix := "Peak   ·   "
-					if s == nil { prefix = "Last peak   ·   " }
+					if s == nil {
+						prefix = "Last peak   ·   "
+					}
 					result.Levels = prefix + a.meter.label(cfg.Mic == 1)
 				}
 			}
@@ -550,10 +645,23 @@ func ready() {
 					}
 				}
 			}
-			if h != target || (s != nil && (game != s.game || cfg.Height == 0 && windowSize(h) != s.dimensions)) {
+			now := time.Now().Unix()
+			resumed := lastTick != 0 && now-lastTick > 8
+			lastTick = now
+			if h != 0 && cfg.BatterySaver {
+				unplugged = battery(unplugged)
+			}
+			effective := cfg
+			effective.FPS = batteryFPS(cfg.FPS, cfg.BatterySaver, unplugged)
+			restart := s != nil && h != 0 && (resumed || s.ceiling != effective.FPS || displayFor(h) != s.display)
+			if restart {
+				logEvent("capture restarted after timing, display or power change")
+				cancelTest("Test cancelled after capture change")
+			}
+			if restart || h != target || (s != nil && (game != s.game || cfg.Height == 0 && windowSize(h) != s.dimensions)) {
 				attempts = 0
 				if s != nil {
-					if s.buffered() > 0 {
+					if s.buffered() > 0 && (recent == nil || s.verified) {
 						recent = s
 						expires = time.Now().Add(30 * time.Second)
 						lastProblem = ""
@@ -578,8 +686,11 @@ func ready() {
 				if recent != nil && recent.game == game && recent.encoder == encoders[index] && (cfg.Height != 0 || recent.dimensions == windowSize(h)) {
 					history = recent.ring
 				}
-				recent = nil
-				actual := cfg
+				// Keep a previous same-game save option while a replacement encoder starts.
+				if history != nil || recent != nil && recent.game != game {
+					recent = nil
+				}
+				actual := effective
 				actual.Encoder = encoders[index]
 				s = begin(h, actual, game, history)
 			}
@@ -588,11 +699,17 @@ func ready() {
 				select {
 				case offline := <-s.muted:
 					s.quiet = offline
+					if offline {
+						logEvent("audio disconnected")
+					} else {
+						logEvent("audio restored")
+					}
 				default:
 				}
 				select {
 				case <-s.done:
 					failed = h
+					logEvent("capture exited, retry scheduled")
 					attempts++
 					retry = time.Now().Add(captureDelay(attempts))
 					lastProblem = "Capture failed | see capture.log"
@@ -602,7 +719,7 @@ func ready() {
 						attempts = 1
 						systray.Notify("Retrying capture", captureName(encoders[index]), false)
 					}
-					if s.buffered() > 0 {
+					if s.buffered() > 0 && (recent == nil || s.verified) {
 						recent = s
 						expires = time.Now().Add(30 * time.Second)
 					}
@@ -615,6 +732,7 @@ func ready() {
 					if !ok && time.Since(started) > 10*time.Second {
 						label = "No frames | try borderless window"
 						if time.Since(started) > 20*time.Second {
+							logEvent("no fresh video frames, restarting capture")
 							if s.c.Process != nil {
 								s.c.Process.Kill()
 							}
@@ -656,7 +774,11 @@ func ready() {
 							label = fmt.Sprintf("Game only | %s %d FPS", optionName(0, cfg.Height), s.fps)
 						}
 						label += " | " + captureName(encoders[index])
-						if warning := s.monitor(cfg, test != nil || pending > 0); warning != "" {
+						prior := s.warning
+						if warning := s.monitor(effective, test != nil || pending > 0); warning != "" {
+							if prior != s.warning {
+								logEvent(s.warning)
+							}
 							label = warning
 						}
 						if s.quiet {
@@ -668,21 +790,25 @@ func ready() {
 			if ok && cfg.Adaptive == 1 {
 				if s.changeRate {
 					history := s.ring
-					actual := cfg
+					actual := effective
 					actual.Encoder = s.encoder
 					stop()
 					started = time.Now()
 					s = begin(h, actual, game, history)
 					ok = false
 					label = fmt.Sprintf("Adaptive recording | switching to %d FPS", s.fps)
-				} else if s.fps != cfg.FPS {
-					label += fmt.Sprintf(" | Adaptive %d/%d FPS", s.fps, cfg.FPS)
+				} else if s.fps != effective.FPS {
+					label += fmt.Sprintf(" | Adaptive %d/%d FPS", s.fps, effective.FPS)
 				}
 			}
+			if ok && effective.FPS != cfg.FPS {
+				label += " | Battery saver"
+			}
 			if failed != 0 {
-				label = captureName(encoders[index]) + " failed | see capture.log"
 				seconds := int(time.Until(retry).Seconds()) + 1
-				if seconds < 1 { seconds = 1 }
+				if seconds < 1 {
+					seconds = 1
+				}
 				label = fmt.Sprintf("Capture stopped | retry %d in %ds", attempts, seconds)
 			}
 			if h == 0 && !paused {
@@ -770,7 +896,7 @@ func ready() {
 			requestSave()
 		case <-hot:
 			a := s
-			if a == nil || a.buffered() == 0 {
+			if a == nil || a.buffered() == 0 || !a.verified && recent != nil {
 				a = recent
 			}
 			if a == nil {
@@ -827,11 +953,18 @@ func (s *session) monitor(cfg settings, busy bool) string {
 	select {
 	case warning := <-s.health:
 		if warning != "" {
+			if warning != s.lastSample {
+				s.staticSamples = 0
+			}
+			s.lastSample = warning
 			s.staticSamples++
 		} else {
 			s.staticSamples = 0
 		}
-		if s.staticSamples >= 2 && s.warning == "" {
+		if s.staticSamples == 2 && warning == errUndecodable.Error() && s.c.Process != nil {
+			s.c.Process.Kill()
+		}
+		if s.staticSamples >= 2 && s.warning != warning {
 			systray.Notify("Check your replay", warning, false)
 		}
 		if s.staticSamples >= 2 || warning == "" {
@@ -840,12 +973,12 @@ func (s *session) monitor(cfg settings, busy bool) string {
 		s.nextScan = time.Now().Add(25 * time.Second)
 	default:
 	}
-	if !s.changeRate && !s.nextScan.IsZero() && time.Now().After(s.nextScan) {
+	if !busy && !s.changeRate && !s.nextScan.IsZero() && time.Now().After(s.nextScan) {
 		s.nextScan = time.Time{}
 		go func() {
 			msg := ""
 			if err := s.motionCheck(remuxCommand); err != nil {
-				msg = "Video may be still or black | check clip"
+				msg = err.Error()
 			}
 			s.health <- msg
 		}()
