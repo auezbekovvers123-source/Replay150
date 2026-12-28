@@ -112,7 +112,7 @@ func run(round, id int, dir string) (v result) {
 			return
 		}
 		if full {
-			go feedAudio(in, muted, hwnd, cfg)
+			go feedAudio(in, muted, hwnd, cfg, &peakMeter{})
 		}
 		pid = c.Process.Pid
 		if handle, err := syscall.OpenProcess(0x200, false, uint32(c.Process.Pid)); err == nil {

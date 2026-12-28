@@ -105,6 +105,7 @@ func windowSize(hwnd uintptr) (size [2]int32) {
 }
 
 type session struct {
+	meter peakMeter
 	dimensions [2]int32
 	encoder    int
 	*ring
@@ -171,7 +172,7 @@ func begin(hwnd uintptr, cfg settings, game string, history *ring) *session {
 	}
 	if in != nil {
 		go func() {
-			feedAudio(in, s.muted, hwnd, cfg)
+			feedAudio(in, s.muted, hwnd, cfg, &s.meter)
 			// A lost PCM clock must not leave a live stream with an ended audio track.
 			c.Process.Kill()
 		}()
@@ -248,6 +249,34 @@ func ready() {
 	go saveWorker(jobs, result)
 	defer close(jobs)
 	var lastStamp time.Time
+	var test *clipTest
+	cancelTest := func(reason string) {
+		if test != nil {
+			test = nil
+			setLast(reason)
+		}
+	}
+	queue := func(a *session, sample bool) {
+		if pending >= cap(jobs) {
+			systray.Notify("Replay queue full", "Three saves in progress. Try again shortly.", false)
+			setLast("Save skipped | queue full")
+			return
+		}
+		stamp := time.Now().Truncate(time.Millisecond)
+		if !stamp.After(lastStamp) { stamp = lastStamp.Add(time.Millisecond) }
+		lastStamp = stamp
+		name := stamp.Format("2006-01-02 15-04-05.000")
+		tail := 0
+		if sample {
+			name += " test"
+			tail = testSeconds
+		}
+		name += ".mp4"
+		pending++
+		jobs <- saveJob{name, a.snapshotTail(join(clipFolder(cfg), name), remuxCommand, tail)}
+		setLast(fmt.Sprintf("Saving %s  ·  %d pending", name, pending))
+		save.SetTitle(fmt.Sprintf("Saving %d...", pending))
+	}
 	finish := func(res saveResult) {
 		pending--
 		if pending == 0 {
@@ -260,7 +289,7 @@ func ready() {
 			go ask(res.err.Error(), 16)
 			return
 		}
-		setLast(fmt.Sprintf("Saved %s in %.1fs", res.name, res.elapsed.Seconds()))
+		setLast(fmt.Sprintf("Saved %s in %d ms", res.name, res.elapsed.Milliseconds()))
 		if cfg.Notice != 0 {
 			systray.Notify("Replay saved", res.name, cfg.Notice == 2)
 		}
@@ -297,6 +326,7 @@ func ready() {
 		if !reset {
 			return nil
 		}
+		cancelTest("Test cancelled after recording settings changed")
 		recent = nil
 		stop()
 		encoders = encoderPlan(cfg)
@@ -310,6 +340,7 @@ func ready() {
 	togglePause := func() {
 		paused = !paused
 		if paused {
+			cancelTest("Test cancelled while paused")
 			lastProblem = ""
 			stop()
 			target = 0
@@ -333,7 +364,22 @@ func ready() {
 		}
 		return nil
 	}
+	sleeping := false
 	for {
+		idleNow := paused || len(games) == 0
+		if idleNow && !sleeping {
+			tick.Stop()
+			sleeping = true
+			cancelTest("Test cancelled")
+			if paused { previous = "Paused" } else { previous = fmt.Sprintf("Add a game with Ctrl+Alt+F%d", cfg.GameKey) }
+			studioStatus.Store(previous)
+			state.SetTitle(previous)
+			systray.SetTooltip("Replay150 | " + previous)
+			if active { systray.SetIcon(idle); active = false }
+		} else if !idleNow && sleeping {
+			tick.Reset(time.Second)
+			sleeping = false
+		}
 		select {
 		case <-updateItem.ClickedCh:
 			go checkUpdates(true, updateItem, updateReady)
@@ -375,6 +421,15 @@ func ready() {
 				problem = q.apply(cfg, setConfig)
 			case "save":
 				requestSave()
+			case "test":
+				if paused || len(games) == 0 {
+					problem = fmt.Errorf("Resume capture and register a game before testing.")
+				} else if test == nil {
+					test = &clipTest{deadline: time.Now().Add(90*time.Second)}
+					setLast("Test ready  ·  Focus a remembered game for 10 seconds")
+				}
+			case "cancelTest":
+				cancelTest("Test cancelled")
 			case "update":
 				go checkUpdates(true, updateItem, updateReady)
 			case "pause":
@@ -415,6 +470,9 @@ func ready() {
 				}
 			}
 			result := panelState{Config: cfg, Status: previous, Last: lastText, Game: lastGame, Encoder: captureName(encoders[index]), Pending: pending, Startup: auto, Paused: paused, Folder: clipFolder(cfg), PID: os.Getpid()}
+			result.Testing = test != nil
+			result.Levels = "Audio off"
+			if cfg.AudioKbps > 0 { result.Levels = "Audio peaks available after capture starts" }
 			if problem != nil {
 				result.Error = problem.Error()
 			}
@@ -429,6 +487,12 @@ func ready() {
 			}
 			if a != nil {
 				result.Seconds, result.Bytes, _, _ = a.stats()
+				result.Encoder = captureName(a.encoder)
+				if cfg.AudioKbps > 0 {
+					prefix := "Peak   ·   "
+					if s == nil { prefix = "Last peak   ·   " }
+					result.Levels = prefix + a.meter.label(cfg.Mic == 1)
+				}
 			}
 			if s != nil && s.c.Process != nil {
 				result.CapturePID = s.c.Process.Pid
@@ -608,6 +672,22 @@ func ready() {
 			if ok {
 				label += " | " + s.summary()
 			}
+			if test != nil {
+				switch {
+				case test.history != nil && (s == nil || s.ring != test.history || h == 0):
+					cancelTest("Test cancelled after capture stopped")
+				case test.history == nil && time.Now().After(test.deadline):
+					cancelTest("Test expired before game capture started")
+				case ok:
+					n := test.progress(s.ring)
+					if n >= testSeconds && s.buffered() >= testSeconds {
+						test = nil
+						queue(s, true)
+					} else {
+						setLast(fmt.Sprintf("Recording test  ·  %d / %d s", n, testSeconds))
+					}
+				}
+			}
 			if active != ok {
 				if ok {
 					systray.SetIcon(live)
@@ -669,26 +749,13 @@ func ready() {
 			if a == nil || a.buffered() == 0 {
 				a = recent
 			}
-			if pending >= 3 {
-				systray.Notify("Replay queue full", "Three saves in progress. Try again shortly.", false)
-				setLast("Save skipped | queue full")
-				continue
-			}
 			if a == nil {
 				msg := "No replay available. " + previous
 				setLast("Save failed | " + previous)
 				go ask(msg+"\n\nKeep the game focused for 15 seconds. For Valorant try Windowed Fullscreen. Check capture.log in the app folder if this continues.", 48)
 				continue
 			}
-			stamp := time.Now().Truncate(time.Millisecond)
-			if !stamp.After(lastStamp) {
-				stamp = lastStamp.Add(time.Millisecond)
-			}
-			lastStamp = stamp
-			filename := stamp.Format("2006-01-02 15-04-05.000") + ".mp4"
-			pending++
-			jobs <- a.job(filename, join(clipFolder(cfg), filename), remuxCommand)
-			save.SetTitle(fmt.Sprintf("Saving %d...", pending))
+			queue(a, false)
 		case res := <-result:
 			finish(res)
 		case <-quit.ClickedCh:

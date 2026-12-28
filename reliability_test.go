@@ -237,3 +237,21 @@ func TestFastProbeKeepsBothTracks(t *testing.T) {
 		t.Fatal(string(tracks), err)
 	}
 }
+
+func TestShortClipPreservesBuffer(t *testing.T) {
+	r := &ring{seconds: 30}
+	synthetic(t, r, 6)
+	test := &clipTest{}
+	if test.progress(r) != 0 || test.progress(&ring{}) != -1 { t.Fatal("invalid start") }
+	synthetic(t, r, 13)
+	before, _, _, _ := r.stats()
+	if test.progress(r) < testSeconds { t.Fatal("missing new segments") }
+	path := filepath.Join(t.TempDir(), "test.mp4")
+	if err := r.snapshotTail(path, ff, testSeconds)(); err != nil { t.Fatal(err) }
+	data, err := exec.Command("ffprobe","-v","error","-show_entries","format=duration","-of","csv=p=0",path).Output()
+	duration, parse := strconv.ParseFloat(strings.TrimSpace(string(data)),64)
+	after, _, _, _ := r.stats()
+	if err != nil || parse != nil || duration < 9.8 || duration > 10.2 || before != after || after <= testSeconds {
+		t.Fatal(before,after,duration,err,parse)
+	}
+}

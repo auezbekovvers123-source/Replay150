@@ -1,10 +1,16 @@
-# Replay150 Studio 0.2.6 Preview
+# Replay150 Studio 0.2.7 Preview
 
-This branch is under development. Version 0.2.4 follows the older 2.x previews. When a 0.2.6 installer is published, install it manually once over 2.x. The older updater cannot discover a lower version number.
+This branch is under development. Version 0.2.4 follows the older 2.x previews. When a 0.2.7 installer is published, install it manually once over 2.x. The older updater cannot discover a lower version number.
 
 **[Previous 2.3 beta 1 installer · Windows 11 x64](https://raw.githubusercontent.com/auezbekovvers123-source/Replay150/1afb7f9c73daefd48c6f973a474010899214f9ec/Replay150-Setup.exe)** · [Report a bug](https://github.com/auezbekovvers123-source/Replay150/issues/new?template=bug_report.yml) · [Known issues](https://github.com/auezbekovvers123-source/Replay150/issues)
 
 Save the last 2 minutes and 30 seconds of gameplay as an MP4. Replay150 runs in the tray and keeps its rolling buffer in memory. Requires NVIDIA NVENC or AMD Radeon AMF. Recording uses GPU resources and may affect frame rates or battery life.
+
+## Preview changes in 0.2.7
+
+In native Studio, choose Test clip (10 s) and focus a remembered game. After capture is verified, stay in the game for ten more seconds. Open Clips to review the test MP4. Switching away during the test cancels it. Audio peaks on Overview show the latest complete second and are held during the 30-second unfocused save window. A microphone track requires a player that supports selecting audio tracks.
+
+Capture polling sleeps when paused or when no games are registered. Benchmark v7 summarizes Auto choices, median FPS loss, 1% lows and save times. The optional test and the benchmark are independent.
 
 ## Preview changes in 0.2.6
 

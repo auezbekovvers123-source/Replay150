@@ -128,10 +128,17 @@ func (r *ring) save(path string, command func(...string) *exec.Cmd) error {
 
 // Pin only references at hotkey time. Never copy an entire replay.
 func (r *ring) snapshot(path string, command func(...string) *exec.Cmd) func() error {
+	return r.snapshotTail(path, command, 0)
+}
+
+func (r *ring) snapshotTail(path string, command func(...string) *exec.Cmd, seconds int) func() error {
 	r.Lock()
 	r.readers++
-
-	a := append([][]byte(nil), r.chunks...)
+	chunks := r.chunks
+	if seconds > 0 && len(chunks) > seconds {
+		chunks = chunks[len(chunks)-seconds:]
+	}
+	a := append([][]byte(nil), chunks...)
 	r.Unlock()
 	return func() error {
 		defer r.releaseReader()

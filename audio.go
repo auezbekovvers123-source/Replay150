@@ -109,7 +109,8 @@ func keepDevice(stop <-chan struct{}, track *trackClock, hwnd uintptr, mic bool,
 	}
 }
 
-func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings) {
+func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings, meter *peakMeter) {
+	var left, right int
 	if c.Source == 0 { hwnd = 0 }
 	w := newPCMQueue(dst)
 	defer w.Close()
@@ -130,12 +131,26 @@ func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings) {
 		due := dueBlocks(time.Since(start),sent)
 		if due > 100 { return }
 		for ; due > 0; due-- {
-			online := playback.take(a[:])
+			playOK := playback.take(a[:])
+			online, micOK := playOK, false
 			data := a[:]
 			if c.Mic == 1 {
-				online = mic.take(b[:]) && online
+				micOK = mic.take(b[:])
+				online = micOK && online
 				mixBlock(both[:], a[:], b[:])
 				data = both[:]
+			}
+			if meter != nil {
+				left = peakPCM(a[:], left)
+				if c.Mic == 1 { right = peakPCM(b[:], right) }
+				if sent%100 == 99 {
+					if !playOK { left = -1 }
+					if !micOK { right = -1 }
+					meter.Lock()
+					meter.playback, meter.mic, meter.ready = left, right, true
+					meter.Unlock()
+					left, right = 0, 0
+				}
 			}
 			if sent >= 100 && warned == online {
 				select {

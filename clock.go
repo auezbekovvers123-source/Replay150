@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
+	"math"
 	"io"
 	"sync"
 	"time"
@@ -153,4 +155,43 @@ func captureDelay(attempt int) time.Duration {
 	if attempt < 1 { return 2*time.Second }
 	if attempt >= 5 { return 20*time.Second }
 	return time.Second * (1 << attempt)
+}
+
+// Publish once per second. The recorder never sends raw samples to Studio.
+type peakMeter struct {
+	sync.Mutex
+	playback, mic int
+	ready bool
+}
+
+func peakPCM(p []byte, previous int) int {
+	for len(p) >= 2 {
+		x := int(int16(binary.LittleEndian.Uint16(p)))
+		if x < 0 { x = -x }
+		if x > previous { previous = x }
+		p = p[2:]
+	}
+	return previous
+}
+
+func peakLabel(x int) string {
+	switch {
+	case x < 0:
+		return "disconnected"
+	case x == 0:
+		return "silent"
+	case x >= 32767:
+		return "full scale"
+	default:
+		return fmt.Sprintf("%.1f dBFS", 20*math.Log10(float64(x)/32768))
+	}
+}
+
+func (m *peakMeter) label(mic bool) string {
+	m.Lock()
+	defer m.Unlock()
+	if !m.ready { return "Waiting for audio" }
+	label := "Playback  " + peakLabel(m.playback)
+	if mic { label += "     ·     Mic  " + peakLabel(m.mic) }
+	return label
 }

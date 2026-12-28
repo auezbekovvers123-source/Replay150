@@ -33,6 +33,7 @@ func (r localReport) pick(c settings) (int, bool) {
 	}
 	size := fmt.Sprintf("%dp%d", c.Height, c.FPS)
 	var direct int
+	var path string
 	var losses, lows [2][]float64
 	for _, x := range r.Runs {
 		if x.Failure != "" || x.Main.FPS <= 0 || x.Main.Low1 <= 0 {
@@ -40,6 +41,10 @@ func (r localReport) pick(c settings) (int, bool) {
 		}
 		for i, mode := range []string{"NVENC ", "AMF "} {
 			if x.Mode == mode+size {
+				if i == 1 {
+					if len(losses[1]) != 0 && path != x.CapturePath { return 0, false }
+					path = x.CapturePath
+				}
 				if i == 1 && x.CapturePath == "D3D11 to AMF" {
 					direct++
 				}

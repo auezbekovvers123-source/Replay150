@@ -143,15 +143,17 @@ func (d *desk) build() {
 	d.label(-1, 1, "Replay150", 24, 24, 180, 44, d.heading)
 	for i, title := range []string{"Overview", "Recording", "Clips", "Games", "Updates"} {
 		d.button(-1, 10+i, title, 20, 100+i*48, 160)
-		d.label(i, 0, title, 216, 26, 500, 44, d.heading)
+		d.label(i, 0, title, 216, 26, 405, 44, d.heading)
 	}
 	d.label(-1, 2, "STUDIO    "+currentVersion, 22, 528, 176, 40, d.normal)
 	d.label(0, 30, "", 218, 86, 636, 48, d.bold)
 	d.label(0, 31, "", 216, 138, 625, 64, d.hero)
 	d.add(0, 32, "STATIC", "", 0xd, 218, 212, 620, 9, 0)
 	d.label(0, 33, "", 218, 241, 625, 60, 0)
-	d.label(0, 34, "", 218, 318, 625, 48, d.bold)
-	d.label(0, 35, "", 218, 382, 625, 62, 0)
+	d.label(0, 34, "", 218, 302, 625, 30, d.bold)
+	d.label(0, 37, "", 218, 343, 625, 30, 0)
+	d.label(0, 35, "", 218, 388, 625, 56, 0)
+	d.button(0, 43, "Test clip (10 s)", 635, 24, 203)
 	d.button(0, 40, "Save replay", 218, 463, 186)
 	d.button(0, 41, "Pause and clear", 416, 463, 210)
 	d.button(0, 42, "Open clips", 638, 463, 200)
@@ -334,6 +336,12 @@ func (d *desk) refresh() {
 		d.text(33, fmt.Sprintf("%s   ·   %s   ·   %d FPS   ·   %d Mbps\r\n%.1f MB buffered   ·   %s", s.Encoder, optionName(0, c.Height), c.FPS, c.Mbps, float64(s.Bytes)/1e6, nativeOption(7, c.Codec)))
 		d.text(34, d.usage())
 		d.text(35, s.Last)
+		d.text(37, s.Levels)
+		if s.Testing {
+			d.text(43, "Cancel test")
+		} else {
+			d.text(43, "Test clip (10 s)")
+		}
 		d.text(40, fmt.Sprintf("Save    Alt + F%d", c.SaveKey))
 		if s.Paused {
 			d.text(41, "Resume capture")
@@ -405,6 +413,12 @@ func (d *desk) action(id, code int) {
 	case 41:
 		if d.current.Paused || d.dialog("Pause capture and clear the current buffer?", 0x124) {
 			d.sync(panelRequest{Action: "pause"})
+		}
+	case 43:
+		if d.current.Testing {
+			d.sync(panelRequest{Action: "cancelTest"})
+		} else if d.dialog("Switch to a remembered game within 90 seconds and stay there for 10 seconds. Replay150 saves a test MP4 using your current recording and audio settings. The replay buffer stays intact.", 0x124) {
+			d.sync(panelRequest{Action: "test"})
 		}
 	case 42, 64:
 		d.open(d.current.Folder)

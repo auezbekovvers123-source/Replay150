@@ -18,6 +18,8 @@ type panelRequest struct {
 	reply        chan panelState
 }
 type panelState struct {
+	Levels string
+	Testing bool
 	Config                                     settings
 	Status, Last, Game, Error, Folder, Encoder string
 	Games                                      []string

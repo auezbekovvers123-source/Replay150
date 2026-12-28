@@ -174,3 +174,10 @@ func TestMissingPacketClock(t *testing.T) {
 		t.Fatal("failed to resynchronize")
 	}
 }
+
+func TestPeakLevels(t *testing.T) {
+	if peakPCM([]byte{0,128,0,0}, 0) != 32768 || peakPCM([]byte{1,0},20) != 20 ||
+		peakLabel(0) != "silent" || peakLabel(-1) != "disconnected" || peakLabel(16384) != "-6.0 dBFS" {
+		t.Fatal("incorrect signed PCM level")
+	}
+}
