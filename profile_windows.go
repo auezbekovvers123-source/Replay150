@@ -7,20 +7,21 @@ import (
 )
 
 func (d *desk) profileControls() {
-	d.label(3, 70, "", 218, 78, 620, 46, 0)
-	d.add(3, 71, "LISTBOX", "", 0xa10101, 218, 130, 620, 116, 0)
+	d.caption(3, 70, "", 218, 78, 620, 46)
+	d.add(3, 71, "LISTBOX", "", 0x210151, 218, 130, 620, 116, 0)
+	send(d.controls[71], 0x1a0, 0, uintptr(d.px(30)))
 	d.label(3, 74, "", 218, 256, 625, 27, d.bold)
 	d.button(3, 78, "Add game", 630, 24, 208)
 	for i, label := range []string{"Resolution", "Frame rate", "Video bitrate", "Encoder", "Codec"} {
 		x, y := 218+i%3*212, 292+i/3*66
-		d.label(3, 0, label, x, y, 200, 21, 0)
+		d.caption(3, 0, label, x, y, 200, 21)
 		d.add(3, 130+i, "COMBOBOX", "", 0x210003, x, y+22, 200, 248, d.normal)
 	}
 	d.button(3, 75, "Save profile", 642, 377, 198)
 	d.button(3, 76, "Use global settings", 218, 431, 200)
 	d.button(3, 73, "Reload", 430, 431, 200)
 	d.button(3, 72, "Remove game", 642, 431, 198)
-	d.label(3, 77, "", 218, 490, 620, 68, 0)
+	d.caption(3, 77, "", 218, 490, 620, 68)
 }
 func (d *desk) loadProfile() {
 	name := d.selected(71, d.games)

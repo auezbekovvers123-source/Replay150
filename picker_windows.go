@@ -13,11 +13,12 @@ const pickPage = 6
 func (d *desk) pickerControls() {
 	d.label(pickPage, 170, "", 216, 26, 405, 44, d.heading)
 	d.label(pickPage, 172, "", 218, 84, 620, 70, 0)
-	d.add(pickPage, 171, "LISTBOX", "", 0xa10101, 218, 170, 620, 196, 0)
+	d.add(pickPage, 171, "LISTBOX", "", 0x210151, 218, 170, 620, 196, 0)
+	send(d.controls[171], 0x1a0, 0, uintptr(d.px(32)))
 	d.button(pickPage, 173, "Add game", 218, 384, 200)
 	d.section(pickPage, &d.canCancel, func() { d.button(pickPage, 174, "Back to Games", 430, 384, 200) })
-	d.label(pickPage, 176, "", 218, 446, 620, 44, 0)
-	d.label(pickPage, 175, "", 218, 504, 620, 44, 0)
+	d.caption(pickPage, 176, "", 218, 446, 620, 44)
+	d.caption(pickPage, 175, "", 218, 504, 620, 44)
 }
 
 var found []string
@@ -89,7 +90,7 @@ func (d *desk) showRunning() {
 	d.running = append([]string{}, next...)
 	labels := make([]string, len(next))
 	for i, path := range next {
-		labels[i] = gameLabel(path) + "   ·   " + path
+		labels[i] = gameLabel(path) + "\t" + path
 	}
 	d.list(171, labels)
 	for i, path := range next {

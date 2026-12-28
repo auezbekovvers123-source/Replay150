@@ -24,20 +24,20 @@ func (d *desk) galleryControls() {
 	d.playback.volume = 80
 	d.section(2, &d.clipEmpty, func() {
 		d.label(2, 167, "", 218, 110, 620, 28, d.bold)
-		d.label(2, 168, "", 218, 144, 620, 50, 0)
+		d.caption(2, 168, "", 218, 144, 620, 50)
 		d.button(2, 166, "Open folder", 218, 206, 186)
 	})
 	d.section(2, &d.clipMain, func() {
-		d.label(2, 60, "", 218, 80, 256, 26, 0)
+		d.caption(2, 60, "", 218, 80, 256, 26)
 		d.add(2, 154, "COMBOBOX", "", 0x210003, 638, 28, 200, 290, d.normal)
 		// Fixed-height owner drawn rows retain standard keyboard navigation.
-		d.add(2, 61, "LISTBOX", "", 0xa10151, 218, 110, 256, 412, 0)
+		d.add(2, 61, "LISTBOX", "", 0x210151, 218, 110, 256, 412, 0)
 		send(d.controls[61], 0x1a0, 0, uintptr(d.px(58)))
 		d.add(2, 140, "STATIC", "", 0xd, 486, 110, 352, 198, 0)
 		d.add(2, 150, "msctls_trackbar32", "", 0x10010, 482, 314, 268, 28, 0)
 		send(d.controls[150], 0x417, 0, 50)  // Arrow keys move 5 s.
 		send(d.controls[150], 0x415, 0, 100) // Page keys move 10 s.
-		d.label(2, 147, "", 756, 318, 84, 24, 0)
+		d.caption(2, 147, "", 756, 318, 84, 24)
 		d.button(2, 62, "Play", 486, 346, 72)
 		d.button(2, 141, "−5 s", 562, 346, 50)
 		d.button(2, 142, "+5 s", 616, 346, 50)
@@ -292,13 +292,13 @@ func (d *desk) drawClip(item *drawItem) {
 			return
 		}
 		name = d.listings[item.action]
-		bg := uintptr(paper)
+		bg := uintptr(railColor)
 		if item.itemState&1 != 0 {
-			bg = 0x493c2e
+			bg = chosenRow
 		}
 		fillArea(dc, r, bg)
-		if item.itemState&16 != 0 {
-			user.NewProc("DrawFocusRect").Call(dc, uintptr(unsafe.Pointer(&r)))
+		if item.itemState&0x210 == 16 {
+			d.frame(dc, r, mint, int32(d.px(2)))
 		}
 		info := clipDetails(d.details, name)
 		title := info.Title

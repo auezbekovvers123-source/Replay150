@@ -49,6 +49,12 @@ type desk struct {
 	profileGlobal settings
 
 	fieldBrush                                   uintptr
+	railBrush                                    uintptr
+	hot                                          uintptr          // Button under the pointer.
+	muted                                        map[uintptr]bool // Supporting text.
+	rail                                         map[uintptr]bool // Text on the navigation rail.
+	buttons                                      map[uintptr]bool
+	meter                                        [2]int // Buffered and total seconds last drawn on the ruler.
 	w, instance, bg, normal, bold, heading, hero uintptr
 	tabs                                         [7][]uintptr
 	nav                                          int // Highlighted page. The game picker has no button of its own.
@@ -95,6 +101,9 @@ func typeface(height, weight int) uintptr {
 func (d *desk) px(n int) int { return (n*d.dpi + 48) / 96 }
 
 func (d *desk) add(tab, id int, class, title string, style uintptr, x, y, w, h int, f uintptr) uintptr {
+	if class == "COMBOBOX" {
+		style |= 0x210 // Owner-drawn rows that keep their strings.
+	}
 	v, _, err := user.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(wide(class))), uintptr(unsafe.Pointer(wide(title))), 0x40000000|style, uintptr(d.px(x)), uintptr(d.px(y)), uintptr(d.px(w)), uintptr(d.px(h)), d.w, uintptr(id), d.instance, 0)
 	if v == 0 {
 		panic(err)
@@ -104,6 +113,7 @@ func (d *desk) add(tab, id int, class, title string, style uintptr, x, y, w, h i
 	}
 	send(v, 0x30, f, 0)
 	if tab < 0 {
+		d.rail[v] = true
 		win("ShowWindow", v, 5)
 	} else {
 		d.tabs[tab] = append(d.tabs[tab], v)
@@ -113,6 +123,7 @@ func (d *desk) add(tab, id int, class, title string, style uintptr, x, y, w, h i
 	}
 	if class == "COMBOBOX" {
 		send(v, 0x153, ^uintptr(0), uintptr(d.px(23)))
+		send(v, 0x153, 0, uintptr(d.px(28)))
 		darkCombo(v)
 	}
 	return v
@@ -120,8 +131,13 @@ func (d *desk) add(tab, id int, class, title string, style uintptr, x, y, w, h i
 func (d *desk) label(t, id int, s string, x, y, w, h int, f uintptr) {
 	d.add(t, id, "STATIC", s, 0x80, x, y, w, h, f)
 }
+
+// caption is supporting text: field names, hints and explanations.
+func (d *desk) caption(t, id int, s string, x, y, w, h int) {
+	d.muted[d.add(t, id, "STATIC", s, 0x80, x, y, w, h, 0)] = true
+}
 func (d *desk) button(t, id int, s string, x, y, w int) {
-	d.add(t, id, "BUTTON", s, 0x1000b, x, y, w, 37, d.bold)
+	d.buttons[d.add(t, id, "BUTTON", s, 0x1000b, x, y, w, 37, d.bold)] = true
 }
 func (d *desk) edit(t, id int, s string, x, y, w int) {
 	v := d.add(t, id, "EDIT", s, 0x810080, x, y, w, 28, 0)
@@ -215,30 +231,38 @@ func (d *desk) section(tab int, open *bool, build func()) {
 func (d *desk) build() {
 	d.controls = map[int]uintptr{}
 	d.optional = map[uintptr]*bool{}
+	d.muted = map[uintptr]bool{}
+	d.rail = map[uintptr]bool{}
+	d.buttons = map[uintptr]bool{}
 	d.basic = true
 	d.normal = typeface(d.px(16), 400)
 	d.bold = typeface(d.px(16), 600)
 	d.heading = typeface(d.px(28), 600)
 	d.hero = typeface(d.px(44), 600)
-	d.label(-1, 1, "Replay150", 24, 24, 180, 44, d.heading)
+	d.label(-1, 1, "Replay150", 24, 24, 164, 44, d.heading)
 	for i, title := range []string{"Overview", "Recording", "Clips", "Games", "Updates", "Tools"} {
-		d.button(-1, 10+i, title, 20, 100+i*48, 160)
+		d.button(-1, 10+i, title, 0, 92+i*40, railWidth)
 		d.label(i, 0, title, 216, 26, 405, 44, d.heading)
 	}
-	d.label(-1, 3, "", 24, 426, 160, 69, d.bold)
-	d.label(-1, 2, "STUDIO    "+currentVersion, 22, 528, 176, 40, d.normal)
-	d.label(0, 30, "", 218, 86, 636, 48, d.bold)
-	d.label(0, 31, "", 216, 132, 352, 64, d.hero)
-	d.label(0, 38, "", 580, 148, 260, 45, d.bold)
+	d.caption(-1, 0, "Save replay", 24, 470, 160, 24)
+	d.label(-1, 3, "", 24, 494, 160, 26, d.bold)
+	d.caption(-1, 2, currentVersion, 24, 536, 160, 26)
+	d.label(0, 30, "", 218, 86, 620, 26, d.bold)
+	d.label(0, 31, "", 216, 134, 300, 62, d.hero)
+	d.muted[d.add(0, 39, "STATIC", "", 0x82, 538, 170, 300, 26, 0)] = true
 	d.add(0, 32, "STATIC", "", 0xd, 218, 205, 620, 19, 0)
 	d.button(0, 40, "Save replay", 218, 246, 186)
 	d.button(0, 41, "Pause and clear", 416, 246, 210)
 	d.button(0, 42, "Open clips", 638, 246, 200)
-	d.label(0, 35, "", 218, 306, 620, 44, 0)
-	d.label(0, 33, "", 218, 356, 620, 26, d.bold)
-	d.label(0, 37, "", 218, 386, 620, 26, 0)
-	d.button(0, 44, "Show details", 218, 424, 186)
-	d.section(0, &d.expanded, func() { d.label(0, 34, "", 218, 474, 620, 48, 0) })
+	for i, row := range []struct {
+		id   int
+		name string
+	}{{38, "Game"}, {33, "Quality"}, {37, "Audio"}, {35, "Last save"}} {
+		d.caption(0, 0, row.name, 218, 310+i*30, 100, 26)
+		d.label(0, row.id, "", 322, 310+i*30, 516, 26+i/3*18, 0) // Save errors can need two lines.
+	}
+	d.button(0, 44, "Show details", 218, 460, 186)
+	d.section(0, &d.expanded, func() { d.caption(0, 34, "", 218, 510, 620, 48) })
 	d.button(0, 43, "Test clip (10 s)", 635, 24, 203)
 	d.button(1, 163, "Advanced settings", 630, 24, 208)
 	d.fields()
@@ -246,18 +270,18 @@ func (d *desk) build() {
 	d.pickerControls()
 	d.profileControls()
 	d.label(4, 0, "Replay150 Studio  "+currentVersion, 218, 98, 620, 40, d.heading)
-	d.label(4, 0, "Check GitHub for newer releases. You choose whether to download and restart. Automatic checks only notify you.", 218, 164, 615, 72, 0)
+	d.caption(4, 0, "Check GitHub for newer releases. You choose whether to download and restart. Automatic checks only notify you.", 218, 164, 615, 72)
 	d.button(4, 80, "Check for updates", 218, 248, 220)
 	d.button(4, 81, "", 452, 248, 386)
 	d.label(4, 0, "Windows sign-in", 218, 333, 620, 32, d.bold)
-	d.label(4, 0, "Start the recorder in the tray. This window only opens when requested.", 218, 375, 620, 55, 0)
+	d.caption(4, 0, "Start the recorder in the tray. This window only opens when requested.", 218, 375, 620, 55)
 	d.button(4, 82, "", 218, 443, 300)
-	d.label(4, 83, "", 218, 509, 615, 54, 0)
+	d.caption(4, 83, "", 218, 509, 615, 54)
 	d.label(5, 0, "Battery saver", 218, 85, 400, 28, d.bold)
-	d.label(5, 0, "Caps capture at 30 FPS on battery. Switching power can leave a brief gap.", 218, 120, 620, 48, 0)
+	d.caption(5, 0, "Caps capture at 30 FPS on battery. Switching power can leave a brief gap.", 218, 120, 620, 48)
 	d.button(5, 90, "", 218, 164, 270)
 	d.label(5, 0, "Automatic cleanup", 218, 225, 535, 28, d.bold)
-	d.label(5, 0, "After saving, permanently remove the oldest managed clips above the limit. Only clips saved with cleanup on are managed. The newest clip is kept.", 218, 259, 620, 62, 0)
+	d.caption(5, 0, "After saving, permanently remove the oldest managed clips above the limit. Only clips saved with cleanup on are managed. The newest clip is kept.", 218, 259, 620, 62)
 	combo := d.add(5, 91, "COMBOBOX", "", 0x210003, 218, 326, 216, 240, d.normal)
 	for _, n := range storageLimits {
 		title := "Off"
@@ -267,16 +291,16 @@ func (d *desk) build() {
 		user.NewProc("SendMessageW").Call(combo, 0x143, 0, uintptr(unsafe.Pointer(wide(title))))
 	}
 	d.button(5, 92, "Apply limit", 448, 322, 155)
-	d.label(5, 94, "", 616, 330, 225, 34, 0)
+	d.caption(5, 94, "", 616, 330, 225, 34)
 	d.label(5, 0, "Diagnostics", 218, 393, 600, 26, d.bold)
-	d.label(5, 0, "Save a local report with settings and recent recorder events. No media, game names or paths are included. Nothing is uploaded.", 218, 428, 620, 60, 0)
+	d.caption(5, 0, "Save a local report with settings and recent recorder events. No media, game names or paths are included. Nothing is uploaded.", 218, 428, 620, 60)
 	d.button(5, 93, "Export diagnostics", 218, 505, 252)
 }
 func (d *desk) fields() {
 	names := []string{"Resolution", "Frame rate", "Bitrate", "Replay length", "Audio bitrate", "Mouse cursor", "Encoder", "Codec", "Audio source", "Microphone", "Buffer limit", "Save notification", "Save shortcut", "Game shortcut", "Adaptive recording", "Save sound"}
 	field := func(i, slot, top int) {
 		x, y := 218+slot%3*212, top+slot/3*69
-		d.label(1, 0, names[i], x, y, 202, 22, 0)
+		d.caption(1, 0, names[i], x, y, 202, 22)
 		w := d.add(1, 100+i, "COMBOBOX", "", 0x210003, x, y+23, 200, 290, d.normal)
 		for _, v := range nativeChoices(i) {
 			label := nativeOption(i, v)
@@ -284,11 +308,11 @@ func (d *desk) fields() {
 		}
 	}
 	d.section(1, &d.basic, func() {
-		d.label(1, 0, "Quality", 218, 77, 202, 22, 0)
+		d.caption(1, 0, "Quality", 218, 77, 202, 22)
 		for i, p := range qualityPresets {
 			d.button(1, 160+i, p.name, 218+i*212, 100, 200)
 		}
-		d.label(1, 164, "", 218, 145, 620, 24, 0)
+		d.caption(1, 164, "", 218, 145, 620, 24)
 		for slot, i := range []int{3, 4, 8, 9, 11, 15, 12, 13} {
 			field(i, slot, 184)
 		}
@@ -299,11 +323,11 @@ func (d *desk) fields() {
 		}
 		d.button(1, 124, "How adaptive works", 642, 233, 200)
 	})
-	d.label(1, 0, "Clips folder   ·   Leave blank for Videos", 218, 424, 620, 22, 0)
+	d.caption(1, 0, "Clips folder  ·  Leave blank for Videos", 218, 424, 620, 22)
 	d.edit(1, 120, "", 218, 451, 620)
 	d.button(1, 121, "Apply", 218, 498, 116)
 	d.button(1, 122, "Reload", 346, 498, 110)
-	d.label(1, 123, "", 472, 496, 370, 72, 0)
+	d.caption(1, 123, "", 472, 496, 370, 72)
 }
 
 // preset returns the button matching the selected quality fields, or -1.
@@ -448,7 +472,7 @@ func (d *desk) gameList() {
 	for i, path := range d.games {
 		labels[i] = gameLabel(path)
 		if _, custom := d.current.Profiles[path]; custom {
-			labels[i] += "   ·   Custom settings"
+			labels[i] += "  ·  Custom settings"
 		}
 	}
 	d.list(71, labels)
@@ -503,12 +527,12 @@ func (d *desk) usage() string {
 		}
 	}
 	d.lastTime, d.lastCPU, d.lastPID = now, cpu, d.current.CapturePID
-	return fmt.Sprintf("Recorder    %s CPU     ·     %.0f MB RAM     ·     %d saves pending", load, float64(total)/1e6, d.current.Pending)
+	return fmt.Sprintf("Recorder    %s CPU    ·    %.0f MB RAM    ·    %d saves pending", load, float64(total)/1e6, d.current.Pending)
 }
 func (d *desk) refresh() {
 	s := d.current
 	c := s.Config
-	d.text(3, fmt.Sprintf("SAVE REPLAY\r\nAlt + F%d", c.SaveKey))
+	d.text(3, fmt.Sprintf("Alt + F%d", c.SaveKey))
 	switch d.tab {
 	case 0:
 		c = s.Effective
@@ -517,7 +541,8 @@ func (d *desk) refresh() {
 			label = "Starting recorder..."
 		}
 		d.text(30, label)
-		d.text(31, fmt.Sprintf("%d:%02d   /   %d:%02d", s.Seconds/60, s.Seconds%60, c.Seconds/60, c.Seconds%60))
+		d.text(31, fmt.Sprintf("%d:%02d", s.Seconds/60, s.Seconds%60))
+		d.text(39, fmt.Sprintf("of %d:%02d", c.Seconds/60, c.Seconds%60))
 		game := "Waiting for game"
 		if s.Paused {
 			game = "Capture paused"
@@ -525,14 +550,18 @@ func (d *desk) refresh() {
 			game = gameLabel(s.Game)
 		}
 		d.text(38, game)
-		win("InvalidateRect", d.controls[32], 0, 1)
+		// The ruler is the only drawing on this page. Leave it alone between changes.
+		if meter := [2]int{s.Seconds, c.Seconds}; meter != d.meter {
+			d.meter = meter
+			win("InvalidateRect", d.controls[32], 0, 0)
+		}
 		fps := c.FPS
 		if s.EffectiveFPS > 0 {
 			fps = s.EffectiveFPS
 		}
-		d.text(33, fmt.Sprintf("%s   ·   %d FPS   ·   %s", optionName(0, c.Height), fps, s.Encoder))
+		d.text(33, fmt.Sprintf("%s  ·  %d FPS  ·  %s", optionName(0, c.Height), fps, s.Encoder))
 		if d.expanded {
-			d.text(34, fmt.Sprintf("%d Mbps   ·   %s   ·   %.1f MB buffered\r\n%s", c.Mbps, nativeOption(7, c.Codec), float64(s.Bytes)/1e6, d.usage()))
+			d.text(34, fmt.Sprintf("%d Mbps  ·  %s  ·  %.1f MB buffered\r\n%s", c.Mbps, nativeOption(7, c.Codec), float64(s.Bytes)/1e6, d.usage()))
 		}
 		d.text(35, s.Last)
 		d.text(37, s.Levels)
@@ -554,7 +583,7 @@ func (d *desk) refresh() {
 			d.text(123, "Settings changed elsewhere. Reload before applying.")
 		}
 	case 3:
-		d.text(70, fmt.Sprintf("%d remembered   ·   Press Ctrl + Alt + F%d in a game to add or remove it.", len(s.Games), c.GameKey))
+		d.text(70, fmt.Sprintf("%d remembered  ·  Press Ctrl + Alt + F%d in a game to add or remove it.", len(s.Games), c.GameKey))
 	case 5:
 		if c.BatterySaver {
 			d.text(90, "Turn off battery saver")
@@ -570,12 +599,12 @@ func (d *desk) refresh() {
 		if c.Updates {
 			d.text(81, "Turn off automatic checks")
 		} else {
-			d.text(81, "Enable automatic checks")
+			d.text(81, "Turn on automatic checks")
 		}
 		if s.Startup {
-			d.text(82, "Disable start at sign-in")
+			d.text(82, "Turn off start at sign-in")
 		} else {
-			d.text(82, "Enable start at sign-in")
+			d.text(82, "Turn on start at sign-in")
 		}
 	}
 }
@@ -812,9 +841,9 @@ func (d *desk) action(id, code int) {
 	}
 }
 func fillArea(dc uintptr, r rect, color uintptr) {
-	brush := paint("CreateSolidBrush", color)
-	user.NewProc("FillRect").Call(dc, uintptr(unsafe.Pointer(&r)), brush)
-	paint("DeleteObject", brush)
+	// The stock brush avoids creating a GDI object for every rectangle.
+	paint("SetDCBrushColor", dc, color)
+	user.NewProc("FillRect").Call(dc, uintptr(unsafe.Pointer(&r)), paint("GetStockObject", 18))
 }
 func (d *desk) draw(item *drawItem) {
 	id := int(item.id)
@@ -822,6 +851,10 @@ func (d *desk) draw(item *drawItem) {
 	dc := item.dc
 	if id == 61 || id == 140 {
 		d.drawClip(item)
+		return
+	}
+	if item.kind == 2 || item.kind == 3 {
+		d.drawRow(item)
 		return
 	}
 	if id == 32 {
@@ -845,31 +878,54 @@ func (d *desk) draw(item *drawItem) {
 		}
 		return
 	}
-	bg, fg := uintptr(0x39312a), uintptr(textColor)
-	if id >= 10 && id < 16 {
-		bg = paper
-		fg = mutedColor
+	bg, fg, font, flags := uintptr(raised), uintptr(textColor), d.normal, uintptr(0x825)
+	text := r
+	nav := id >= 10 && id < 16
+	chosen := id == d.clipPanel && id != 0 || id >= 160 && id < 163 && id-160 == d.preset()
+	// One filled button per page: the thing most people came to do.
+	primary := id == 40 || id == 62 || id == 75 || id == 80 || id == 93 || id == 121 || id == 173
+	hot := item.window == d.hot
+	switch {
+	case nav:
+		bg, fg, flags = railColor, mutedColor, 0x824
+		text.left += int32(d.px(24))
+		if id == d.nav+10 {
+			bg, fg, font = paper, textColor, d.bold
+		} else if hot {
+			bg, fg = raised, textColor
+		}
+	case primary:
+		bg, fg, font = mint, paper, d.bold
+		if hot {
+			bg = mintHot
+		}
+	case hot:
+		bg = raisedHot
 	}
-	if id == d.nav+10 || id == 40 || id == 121 || id == 62 || id == 75 || id == 173 || id >= 160 && id < 163 && id-160 == d.preset() {
-		bg = mint
-		fg = paper
-	}
-	if item.itemState&1 != 0 || id == d.clipPanel && id != 0 {
-		bg = 0x635344
-		fg = textColor
+	if item.itemState&1 != 0 { // Pressed
+		bg, fg = pressed, textColor
 	}
 	if item.itemState&4 != 0 { // ODS_DISABLED
-		bg, fg = 0x28221d, 0x6d645c
+		bg, fg, font = 0x28221d, 0x6d645c, d.normal
 	}
 	fillArea(dc, r, bg)
-	old := paint("SelectObject", dc, d.bold)
-	paint("SetTextColor", dc, fg)
-	paint("SetBkMode", dc, 1)
-	title := getText(item.window)
-	user.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(wide(title))), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x825)
-	paint("SelectObject", dc, old)
-	if item.itemState&16 != 0 {
-		user.NewProc("DrawFocusRect").Call(dc, uintptr(unsafe.Pointer(&r)))
+	// The same bar marks the current page and the current choice.
+	mark := int32(d.px(3))
+	if nav && id == d.nav+10 {
+		fillArea(dc, rect{r.left, r.top, r.left + mark, r.bottom}, mint)
+	}
+	if chosen {
+		fillArea(dc, rect{r.left, r.bottom - mark, r.right, r.bottom}, mint)
+	}
+	d.write(dc, text, getText(item.window), fg, font, flags)
+	if item.itemState&0x210 == 16 { // Focused, and moving by keyboard.
+		ring := uintptr(mint)
+		if bg == mint || bg == mintHot {
+			ring = paper
+			inset := int32(d.px(2))
+			r = rect{r.left + inset, r.top + inset, r.right - inset, r.bottom - inset}
+		}
+		d.frame(dc, r, ring, int32(d.px(2)))
 	}
 }
 func studioProc(w, msg, a, b uintptr) uintptr {
@@ -880,14 +936,22 @@ func studioProc(w, msg, a, b uintptr) uintptr {
 			*(*uint32)(unsafe.Pointer(b + 16)) = uint32(d.px(58))
 			return 1
 		}
+	case 0x14:
+		var r rect
+		win("GetClientRect", w, uintptr(unsafe.Pointer(&r)))
+		edge := int32(d.px(railWidth))
+		fillArea(a, rect{0, 0, edge, r.bottom}, railColor)
+		fillArea(a, rect{edge, 0, r.right, r.bottom}, paper)
+		return 1
 	case 0x138:
 		paint("SetBkColor", a, paper)
 		paint("SetTextColor", a, textColor)
-		if b == d.controls[2] || b == d.controls[175] {
+		if d.muted[b] {
 			paint("SetTextColor", a, mutedColor)
 		}
-		if b == d.controls[31] || b == d.controls[1] || b == d.controls[3] {
-			paint("SetTextColor", a, mint)
+		if d.rail[b] {
+			paint("SetBkColor", a, railColor)
+			return d.railBrush
 		}
 		return d.bg
 	case 0x133:
@@ -895,9 +959,9 @@ func studioProc(w, msg, a, b uintptr) uintptr {
 		paint("SetTextColor", a, textColor)
 		return d.fieldBrush
 	case 0x134: // List boxes and the drop-downs combo boxes forward here.
-		paint("SetBkColor", a, paper)
+		paint("SetBkColor", a, railColor)
 		paint("SetTextColor", a, textColor)
-		return d.bg
+		return d.railBrush
 	case 0x114:
 		if b != 0 && b == d.controls[150] {
 			d.scrub(int(a & 0xffff))
@@ -928,6 +992,7 @@ func studioProc(w, msg, a, b uintptr) uintptr {
 			}
 			return 0
 		}
+		d.unhover()
 		if d.busy {
 			select {
 			case r := <-d.trimDone:
@@ -987,6 +1052,7 @@ func nativeStudio() {
 	d.instance, _, _ = kernel.NewProc("GetModuleHandleW").Call(0)
 	d.bg = paint("CreateSolidBrush", paper)
 	d.fieldBrush = paint("CreateSolidBrush", fieldColor)
+	d.railBrush = paint("CreateSolidBrush", railColor)
 	name := wide(panelClass)
 	wc := winClass{instance: d.instance, proc: syscall.NewCallback(studioProc), cursor: win("LoadCursorW", 0, 32512), brush: d.bg, name: uintptr(unsafe.Pointer(name))}
 	wc.size = uint32(unsafe.Sizeof(wc))
@@ -1015,6 +1081,7 @@ func nativeStudio() {
 	d.build()
 	d.load(d.current.Config)
 	d.show(0)
+	send(w, 0x127, 3, 0) // Follow the Windows setting for when to show focus.
 	win("SetTimer", w, 1, 1000, 0)
 	win("ShowWindow", w, 5)
 	win("SetForegroundWindow", w)
@@ -1025,6 +1092,7 @@ func nativeStudio() {
 		if int32(v) <= 0 {
 			return
 		}
+		d.track(m[0], uint32(m[1]))
 		if hit, _, _ := user.NewProc("IsDialogMessageW").Call(w, uintptr(unsafe.Pointer(&m))); hit == 0 {
 			user.NewProc("TranslateMessage").Call(uintptr(unsafe.Pointer(&m)))
 			user.NewProc("DispatchMessageW").Call(uintptr(unsafe.Pointer(&m)))
