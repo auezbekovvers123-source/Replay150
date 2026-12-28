@@ -1,6 +1,7 @@
 package main
 
 import (
+	"time"
 	"encoding/json"
 	"os"
 	"strings"
@@ -11,7 +12,7 @@ func TestSourceAndCompatibility(t *testing.T) {
 	c := defaults
 	c.Height = 0
 	c.Encoder = compatibility
-	a := strings.Join(c.args(1), " ")
+	a := strings.Join(c.args(1, time.Now()), " ")
 	if !c.valid() || !strings.Contains(a, "width=-2:height=-2") || strings.Contains(a, "scale_aspect") || !strings.Contains(a, "hwdownload,format=bgra,format=nv12") || !strings.Contains(a, "h264_amf") {
 		t.Fatal(a)
 	}
@@ -97,7 +98,7 @@ func TestHybridPaths(t *testing.T) {
 	for _, height := range []int{0, 720, 1080} {
 		for _, enc := range []int{0, radeon, directAMF, compatibility} {
 			c.Height, c.Encoder = height, enc
-			args := strings.Join(c.args(42), " ")
+			args := strings.Join(c.args(42, time.Now()), " ")
 			if strings.Contains(args, "scale_d3d11=format=nv12") != (enc == radeon) || strings.Contains(args, "h264_amf") != (enc != 0) {
 				t.Fatal(args)
 			}

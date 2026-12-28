@@ -15,7 +15,7 @@ import (
 
 func ff(args ...string) *exec.Cmd { return exec.Command("ffmpeg", args...) }
 func synthetic(t *testing.T, r *ring, d int) {
-	a := r.captureArgs(defaults, 1)
+	a := r.captureArgs(defaults, 1, time.Now())
 	cmd := ff("-v", "error", "-f", "lavfi", "-i", fmt.Sprintf("color=blue:s=160x90:r=30:d=%d", d), "-f", "lavfi", "-i", fmt.Sprintf("sine=duration=%d:sample_rate=48000", d), "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", "-g", "30", "-bf", "0", "-c:a", "aac", "-pat_period", "9999", "-f", "mpegts", "-muxdelay", "0", "-pes_payload_size", "0", "-mpegts_flags", "+initial_discontinuity", "-output_ts_offset", a[len(a)-2], "pipe:1")
 	cmd.Stderr = os.Stderr
 	b, e := cmd.Output()

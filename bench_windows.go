@@ -94,7 +94,8 @@ func run(round, id int, dir string) (v result) {
 			cfg.Height, cfg.Mbps = 1080, 8
 		}
 		r.chunkBytes = cfg.bytesPerSecond() * 9 / 8
-		c := command(r.captureArgs(cfg, hwnd)...)
+		start, origin := time.Now(), qpcNow()
+		c := command(r.captureArgs(cfg, hwnd, start)...)
 		var in io.WriteCloser
 		if full {
 			var err error
@@ -112,7 +113,7 @@ func run(round, id int, dir string) (v result) {
 			return
 		}
 		if full {
-			go feedAudio(in, muted, hwnd, cfg, &peakMeter{})
+			go feedAudio(in, muted, hwnd, cfg, &peakMeter{}, start, origin)
 		}
 		pid = c.Process.Pid
 		if handle, err := syscall.OpenProcess(0x200, false, uint32(c.Process.Pid)); err == nil {

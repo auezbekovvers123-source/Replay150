@@ -1,6 +1,7 @@
 package main
 
 import (
+	"time"
 	"io"
 	"os"
 	"os/exec"
@@ -19,7 +20,7 @@ func TestSettings(t *testing.T) {
 			if err := c.store(path); err != nil || loadSettings(path) != c {
 				t.Fatal(c, err)
 			}
-			a := strings.Join(c.args(17), " ")
+			a := strings.Join(c.args(17, time.Now()), " ")
 			if strings.Contains(a, "pipe:0") != (c.AudioKbps != 0) || !strings.Contains(a, "-g "+strconv.Itoa(c.FPS)+" ") {
 				t.Fatal(a)
 			}
@@ -38,7 +39,7 @@ func TestSilent60(t *testing.T) {
 	c.Seconds = 15
 	c.AudioKbps = 0
 	c.Cursor = 1
-	a := c.args(1)
+	a := c.args(1, time.Now())
 	var args []string
 	for i, v := range a {
 		if v == "-filter_complex" {
@@ -77,8 +78,8 @@ func TestRadeon(t *testing.T) {
 	for _, audio := range []int{0, 128} {
 		c.AudioKbps = audio
 		c.Encoder = radeon
-		amd := strings.Join(c.args(456), " ")
-		for _, want := range []string{"vendor_id=0x1002", "fps=30,scale_d3d11=format=nv12[v]", "-c:v h264_amf", "-g 30", "-rc cbr", "hwnd=456:"} {
+		amd := strings.Join(c.args(456, time.Now()), " ")
+		for _, want := range []string{"vendor_id=0x1002", ",scale_d3d11=format=nv12[v]", "=30", "-c:v h264_amf", "-g 30", "-rc cbr", "hwnd=456:"} {
 			if !strings.Contains(amd, want) {
 				t.Fatal(amd)
 			}
@@ -87,7 +88,7 @@ func TestRadeon(t *testing.T) {
 			t.Fatal(amd)
 		}
 		c.Encoder = 0
-		nv := strings.Join(c.args(456), " ")
+		nv := strings.Join(c.args(456, time.Now()), " ")
 		if !strings.Contains(nv, "h264_nvenc") || !strings.Contains(nv, "0x10de") || strings.Contains(nv, "h264_amf") {
 			t.Fatal(nv)
 		}
@@ -104,7 +105,7 @@ func TestStudioOptions(t *testing.T) {
 	c.Updates = true
 	for _, enc := range []int{0, 1} {
 		c.Encoder = enc
-		args := strings.Join(c.args(10), " ")
+		args := strings.Join(c.args(10, time.Now()), " ")
 		for _, want := range []string{"-ac 4", "-map [mic]", "-map [game]", []string{"hevc_nvenc", "hevc_amf"}[enc]} {
 			if !strings.Contains(args, want) {
 				t.Fatal(args)

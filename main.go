@@ -176,7 +176,9 @@ func begin(hwnd uintptr, cfg settings, game string, history *ring) *session {
 	s.fps = cfg.FPS
 	_, _, s.baseline, _ = history.stats()
 
-	c := exec.Command(engine, history.captureArgs(cfg, hwnd)...)
+	// Audio and video both count from this moment.
+	start, origin := time.Now(), qpcNow()
+	c := exec.Command(engine, history.captureArgs(cfg, hwnd, start)...)
 	c.Dir = home
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	s.c = c
@@ -206,7 +208,7 @@ func begin(hwnd uintptr, cfg settings, game string, history *ring) *session {
 	}
 	if in != nil {
 		go func() {
-			feedAudio(in, s.muted, hwnd, cfg, &s.meter)
+			feedAudio(in, s.muted, hwnd, cfg, &s.meter, start, origin)
 			// A lost PCM clock must not leave a live stream with an ended audio track.
 			c.Process.Kill()
 		}()

@@ -1,4 +1,4 @@
-# Replay150 Studio 0.2.12 Preview
+# Replay150 Studio 0.2.13 Preview
 
 Save the last 2 minutes and 30 seconds of gameplay as an MP4.
 
@@ -12,7 +12,7 @@ Already on 0.2.x? Choose **Check for updates** in the tray. From an older 2.x bu
 
 Windows 11 x64 with NVIDIA NVENC or AMD Radeon AMF. The replay buffer stays in memory. Recording uses GPU resources and may affect frame rates or battery life. Setup is unsigned, so Windows may show a warning. Desktop audio, including calls, is recorded by default. The microphone is off.
 
-## Studio in 0.2.12
+## Studio in 0.2.13
 
 The first time Studio opens it lists running apps. Start your game, select it and choose **Add game**. The list hides browsers, chat apps and launchers. **Games → Add game** opens it again, and Ctrl+Alt+F9 inside a game still works. Shortcuts report through notifications and sounds and never open a window over the game.
 

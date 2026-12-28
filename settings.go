@@ -1,6 +1,7 @@
 package main
 
 import (
+	"time"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -90,12 +91,26 @@ const (
 
 var encoderNames = []string{"NVIDIA NVENC", "AMD Radeon (AMF)", "AMD AMF Compatibility", "Auto"}
 
-func (c settings) args(hwnd uintptr) []string {
+// syncVideo puts captured frames on the audio clock. gfxcapture numbers its
+// first frame zero however long startup took, while audio counts from origin,
+// so sound used to trail the picture by the startup time. The smallest arrival
+// delay in the first frames gives the offset. The first picture then fills the
+// start, which keeps both tracks beginning at zero.
+func syncVideo(fps int, origin time.Time) string {
+	delay := fmt.Sprintf("(RTCTIME-%d)/1000000/TB-PTS", origin.UnixMicro())
+	return fmt.Sprintf("setpts='st(0,if(eq(N,0),min(%s,5/TB),if(lt(N,30),min(ld(0),%s),ld(0))));max(0,PTS+ld(0))',fps=fps=%d:start_time=0", delay, delay, fps)
+}
+
+func (c settings) args(hwnd uintptr, origin time.Time) []string {
 	size := ":width=-2:height=-2" // Keep native size, rounding odd edges down for YUV 4:2:0.
 	if c.Height != 0 {
 		size = fmt.Sprintf(":width=%d:height=%d:resize_mode=scale_aspect", c.Height*16/9, c.Height)
 	}
-	filter := fmt.Sprintf("gfxcapture=hwnd=%d:max_framerate=%d%s:capture_cursor=%d,setpts=PTS-STARTPTS,fps=%d", hwnd, c.FPS, size, c.Cursor, c.FPS)
+	timing := fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d", c.FPS)
+	if c.AudioKbps > 0 {
+		timing = syncVideo(c.FPS, origin)
+	}
+	filter := fmt.Sprintf("gfxcapture=hwnd=%d:max_framerate=%d%s:capture_cursor=%d,%s", hwnd, c.FPS, size, c.Cursor, timing)
 	amd := c.Encoder == radeon || c.Encoder == directAMF || c.Encoder == compatibility
 	vendor := "0x10de"
 	if amd {

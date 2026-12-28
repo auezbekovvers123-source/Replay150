@@ -29,8 +29,8 @@ func (r *ring) stats() (int, int, int64, time.Time) {
 	defer r.Unlock()
 	return len(r.chunks), r.size, r.completed, r.last
 }
-func (r *ring) captureArgs(cfg settings, h uintptr) []string {
-	a := cfg.args(h)
+func (r *ring) captureArgs(cfg settings, h uintptr, origin time.Time) []string {
+	a := cfg.args(h, origin)
 	_, _, n, _ := r.stats()
 	return append(a[:len(a)-1], "-muxdelay", "0", "-pes_payload_size", "0", "-mpegts_flags", "+initial_discontinuity", "-output_ts_offset", strconv.FormatInt(n, 10), "pipe:1")
 }

@@ -165,7 +165,7 @@ func keepDevice(stop <-chan struct{}, track *trackClock, hwnd uintptr, mic bool,
 	}
 }
 
-func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings, meter *peakMeter) {
+func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings, meter *peakMeter, start time.Time, origin int64) {
 	var left, right int
 	if c.Source == 0 {
 		hwnd = 0
@@ -174,8 +174,6 @@ func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings, m
 	defer w.Close()
 	stop := make(chan struct{})
 	defer close(stop)
-	origin := qpcNow()
-	start := time.Now()
 	var playback, mic trackClock
 	go keepDevice(stop, &playback, hwnd, false, start, origin)
 	if c.Mic == 1 {
