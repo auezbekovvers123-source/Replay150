@@ -365,18 +365,22 @@ func ready() {
 		return nil
 	}
 	sleeping := false
+	var idleStatus string
 	for {
 		idleNow := paused || len(games) == 0
-		if idleNow && !sleeping {
-			tick.Stop()
-			sleeping = true
+		if idleNow {
+			if !sleeping { tick.Stop(); sleeping = true }
 			cancelTest("Test cancelled")
 			if paused { previous = "Paused" } else { previous = fmt.Sprintf("Add a game with Ctrl+Alt+F%d", cfg.GameKey) }
-			studioStatus.Store(previous)
-			state.SetTitle(previous)
-			systray.SetTooltip("Replay150 | " + previous)
+			if idleStatus != previous {
+				idleStatus = previous
+				studioStatus.Store(previous)
+				state.SetTitle(previous)
+				systray.SetTooltip("Replay150 | " + previous)
+			}
 			if active { systray.SetIcon(idle); active = false }
-		} else if !idleNow && sleeping {
+		} else if sleeping {
+			idleStatus = ""
 			tick.Reset(time.Second)
 			sleeping = false
 		}

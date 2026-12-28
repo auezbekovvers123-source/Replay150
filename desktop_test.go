@@ -181,3 +181,10 @@ func TestPeakLevels(t *testing.T) {
 		t.Fatal("incorrect signed PCM level")
 	}
 }
+
+func TestStudioRecognizesTestClips(t *testing.T) {
+	name := "2026-12-28 10-10-10.123 test"
+	if !clipName.MatchString(name+".mp4") || !clipName.MatchString(name+"-trim-42.mp4") || clipName.MatchString("../"+name+".mp4") {
+		t.Fatal("test clip library validation")
+	}
+}

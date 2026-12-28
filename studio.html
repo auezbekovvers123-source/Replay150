@@ -240,7 +240,7 @@ async function refresh(preferred){
   for(const name of names){
    const b=document.createElement('button'),date=document.createElement('span')
    b.dataset.name=name;b.title=name
-   b.textContent=name.slice(11,19).replaceAll('-',':')+(name.includes('-trim-')?' · Trim':'')
+   b.textContent=name.slice(11,19).replaceAll('-',':')+(name.includes(' test')?' · Test':'')+(name.includes('-trim-')?' · Trim':'')
    date.className='muted';date.textContent=name.slice(0,10);b.append(date)
    b.onclick=()=>{$('msg').textContent='';selectClip(name)};$('items').append(b)
   }

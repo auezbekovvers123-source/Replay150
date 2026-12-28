@@ -27,7 +27,7 @@ func TestReport(t *testing.T) {
 		r.Runs = append(r.Runs, result{Mode: "NVENC 720p30", LossPct: 8}, result{Mode: "AMF 720p30", LossPct: 2}, result{Mode: "AMF 1080p60", Failure: "<bad>"})
 	}
 	r.recommend()
-	if !strings.Contains(r.Advice[0], "AMF had") || !strings.Contains(r.Advice[1], "Need three") {
+	if !strings.Contains(r.Advice[0], "Auto needs") || !strings.Contains(r.Advice[1], "Need three") {
 		t.Fatal(r.Advice)
 	}
 	tpl, e := template.New("report").Funcs(template.FuncMap{"remain": func(x float64) float64 { return 100 - x }}).Parse(reportPage)
@@ -71,5 +71,11 @@ func TestAdviceMatchesAuto(t *testing.T) {
 	r.recommend()
 	if len(r.Summary) != 2 || r.Summary[0].Choice != captureName(compatibility) || r.Summary[1].Choice != captureName(0) {
 		t.Fatal(r.Summary)
+	}
+	tpl, err := template.New("summary").Funcs(template.FuncMap{"remain": func(x float64) float64 { return 100-x }}).Parse(reportPage)
+	var buf bytes.Buffer
+	if err != nil { t.Fatal(err) }
+	if err := tpl.Execute(&buf, r); err != nil || !strings.Contains(buf.String(), "265.5 / 235.3") {
+		t.Fatal("missing comparison", err)
 	}
 }

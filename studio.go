@@ -32,7 +32,7 @@ type request struct {
 
 var apply = make(chan request)
 var studioStatus atomic.Value
-var clipName = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}-[0-9]{2}-[0-9]{2}\.[0-9]{3}(-trim-[0-9]+)*\.mp4$`)
+var clipName = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}-[0-9]{2}-[0-9]{2}\.[0-9]{3}( test)?(-trim-[0-9]+)*\.mp4$`)
 
 func clipFolder(c settings) string {
 	if c.Folder != "" {

@@ -86,15 +86,7 @@ func (r *report) recommend() {
 				r.Summary = append(r.Summary, comparison{size, captureName(id), median(a), median(b), median(al), median(bl), median(as), median(bs)})
 				continue
 			}
-			d := median(a) - median(b)
-			note = "Within 2 percentage points. Keep your current encoder."
-			if math.Abs(d) >= 2 {
-				winner := "NVENC"
-				if d > 0 {
-					winner = "AMF"
-				}
-				note = fmt.Sprintf("%s had %.1f percentage points less median FPS loss. Check low FPS before switching.", winner, math.Abs(d))
-			}
+			note = "Auto needs consistent capture paths and complete frame-time measurements."
 		}
 		r.Advice = append(r.Advice, size+" · "+note)
 	}
