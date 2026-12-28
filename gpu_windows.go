@@ -17,6 +17,10 @@ func checkHR(v uintptr) {
 	}
 }
 
+// Windows calls back into Go, which can move the stack. The directive keeps every
+// variable whose address is passed on the heap, where it stays put.
+//
+//go:uintptrescapes
 //go:uintptrescapes
 func com(p uintptr, index int, args ...uintptr) uintptr {
 	table := *(*uintptr)(unsafe.Pointer(p))

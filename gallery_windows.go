@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
 	"sort"
@@ -24,11 +25,16 @@ const trimHint = "Play the clip, then choose Set start and Set end. Cuts land cl
 
 // Trim and More share one space, so at most one is open.
 func (d *desk) layoutClips() {
-	d.clipTrim = d.clipMain && d.clipPanel == 159
-	d.clipMore = d.clipMain && d.clipPanel == 165
-	d.clipTrack = d.clipMain && d.playback.player != 0 && d.playback.opening.IsZero() && d.playback.dual
+	d.clipList = d.clipMain && !d.clipLarge
+	d.clipTrim = d.clipList && d.clipPanel == 159
+	d.clipMore = d.clipList && d.clipPanel == 165
+	d.clipTrack = d.clipMain && d.playback.ready() && d.playback.dual()
 	d.drawScene()
+	d.placePlayer()
 	d.reveal(2)
+	if d.clipLarge && win("GetFocus") == d.controls[12] {
+		win("SetFocus", d.controls[62])
+	}
 }
 
 // Rebuild the filter from games present in this folder, keeping the choice.
@@ -146,7 +152,7 @@ func (d *desk) deleteClip() {
 }
 func (d *desk) markTrim(id int) {
 	p := &d.playback
-	if p.player == 0 || !p.opening.IsZero() {
+	if !p.ready() {
 		d.text(68, "Play the clip and pause at the right moment first, or type the time in seconds.")
 		return
 	}
@@ -182,35 +188,42 @@ func (d *desk) nextThumbnail() {
 			g.done = nil
 			g.cancel = nil
 			win("InvalidateRect", d.controls[61], 0, 1)
-			if d.playback.player == 0 {
+			if !d.playback.active() {
 				win("InvalidateRect", d.controls[140], 0, 1)
 			}
+			win("InvalidateRect", d.controls[45], 0, 0)
 		default:
 			return
 		}
 	}
-	if d.tab != 2 || d.playback.player != 0 || d.busy || win("IsIconic", d.w) != 0 {
+	if d.tab != 2 && d.tab != 0 || d.busy || win("IsIconic", d.w) != 0 {
 		return
 	}
 	w := d.controls[61]
 	top := int(send(w, 0x18e, 0, 0))
 	indices := [9]int{int(send(w, 0x188, 0, 0)), top, top + 1, top + 2, top + 3, top + 4, top + 5, top + 6, top + 7}
+	names := []string{}
+	if d.tab == 0 && d.latest != "" {
+		names = append(names, d.latest)
+	}
 	for _, i := range indices {
-		if i < 0 || i >= len(d.listings) {
-			continue
+		if d.tab == 2 && i >= 0 && i < len(d.listings) {
+			names = append(names, d.listings[i])
 		}
-		name := d.listings[i]
+	}
+	for i, name := range names {
 		key, seen := g.keys[name]
 		if !seen {
 			var err error
-			key, err = thumbKey(d.listDir, name)
+			key, err = thumbKey(d.current.Folder, name)
 			if err != nil {
 				g.keys[name] = thumbnailKey{}
 				continue
 			}
 			g.keys[name] = key
 			win("InvalidateRect", w, 0, 1)
-			if i == indices[0] {
+			if i == 0 {
+				win("InvalidateRect", d.controls[45], 0, 0)
 				win("InvalidateRect", d.controls[140], 0, 1)
 			}
 		}
@@ -236,7 +249,9 @@ func (d *desk) nextThumbnail() {
 func (d *desk) drawClip(item *drawItem) {
 	r, dc := item.bounds, item.dc
 	name := d.selected(61, d.listings)
-	if item.id == 61 {
+	if item.id == 45 {
+		name = d.latest
+	} else if item.id == 61 {
 		if int(item.action) >= len(d.listings) {
 			return
 		}
@@ -276,8 +291,7 @@ func (d *desk) drawClip(item *drawItem) {
 		r.top += int32(d.px(8))
 		r.right = r.left + int32(d.px(80))
 		r.bottom = r.top + int32(d.px(44))
-	} else if d.playback.player != 0 {
-		com(d.playback.player, mfUpdate)
+	} else if d.playback.look(func(pix []byte, w, h int) { d.stretch(dc, r, pix, w, h) }) {
 		return
 	}
 	fillArea(dc, r, 0x100e0c)
@@ -290,8 +304,64 @@ func (d *desk) drawClip(item *drawItem) {
 		}
 		return
 	}
-	paint("SetStretchBltMode", dc, 4) // HALFTONE
-	// Top-down, uncompressed BGRA DIB.
-	header := [10]int32{40, thumbWidth, -thumbHeight, 32<<16 | 1, 0, thumbBytes}
-	gdi.NewProc("StretchDIBits").Call(dc, uintptr(r.left), uintptr(r.top), uintptr(r.right-r.left), uintptr(r.bottom-r.top), 0, 0, thumbWidth, thumbHeight, uintptr(unsafe.Pointer(&pixels[0])), uintptr(unsafe.Pointer(&header[0])), 0, 0xcc0020)
+	d.stretch(dc, r, pixels, thumbWidth, thumbHeight)
+}
+
+// stretch draws a top-down BGRA picture into r.
+func (d *desk) stretch(dc uintptr, r rect, pix []byte, w, h int) {
+	if w <= 0 || h <= 0 || len(pix) < w*h*4 {
+		return
+	}
+	mode := uintptr(4) // HALFTONE
+	if int(r.right-r.left) == w && int(r.bottom-r.top) == h {
+		mode = 3 // Same size: a plain copy.
+	}
+	paint("SetStretchBltMode", dc, mode)
+	header := [10]int32{40, int32(w), int32(-h), 32<<16 | 1, 0, int32(w * h * 4)}
+	paint("StretchDIBits", dc, uintptr(r.left), uintptr(r.top), uintptr(r.right-r.left), uintptr(r.bottom-r.top), 0, 0, uintptr(w), uintptr(h), uintptr(unsafe.Pointer(&pix[0])), uintptr(unsafe.Pointer(&header[0])), 0, 0xcc0020)
+}
+
+// findLatest picks the newest clip for Home. File names sort by time.
+func (d *desk) findLatest() {
+	if d.gallery.keys == nil || d.listDir != d.current.Folder {
+		d.gallery.keys = map[string]thumbnailKey{}
+	}
+	d.latest = ""
+	files, _ := os.ReadDir(d.current.Folder)
+	for i := len(files) - 1; i >= 0 && d.latest == ""; i-- {
+		if files[i].Type().IsRegular() && clipName.MatchString(files[i].Name()) {
+			d.latest = files[i].Name()
+		}
+	}
+	d.hasLatest = d.latest != ""
+	if d.hasLatest {
+		d.details = d.call(panelRequest{Action: "clips"}).Clips
+		info := clipDetails(d.details, d.latest)
+		title := info.Title
+		if title == "" {
+			title = info.Game
+		}
+		if title == "" {
+			title = "Latest clip"
+		}
+		d.text(47, title)
+	}
+	win("InvalidateRect", d.controls[45], 0, 0)
+	if d.tab == 0 {
+		d.reveal(0)
+	}
+}
+
+// watchLatest opens Clips and plays the newest one.
+func (d *desk) watchLatest() {
+	name := d.latest
+	d.filter = allClips
+	d.show(2)
+	for i, n := range d.listings {
+		if n == name {
+			send(d.controls[61], 0x186, uintptr(i), 0)
+			d.selectClip()
+			d.playAction(62)
+		}
+	}
 }

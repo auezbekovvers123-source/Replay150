@@ -27,9 +27,19 @@ func proc(dll *syscall.LazyDLL, name string) *syscall.LazyProc {
 	procs.Store(name, p)
 	return p
 }
-func win(name string, a ...uintptr) uintptr   { v, _, _ := proc(user, name).Call(a...); return v }
+
+// Many Windows calls run our window code before they return, and that can move
+// Go's stack. The directive keeps variables passed by address on the heap, so
+// Windows never writes to where one used to be.
+//
+//go:uintptrescapes
+func win(name string, a ...uintptr) uintptr { v, _, _ := proc(user, name).Call(a...); return v }
+
+//go:uintptrescapes
 func paint(name string, a ...uintptr) uintptr { v, _, _ := proc(gdi, name).Call(a...); return v }
-func send(w, msg, a, b uintptr) uintptr       { return win("SendMessageW", w, msg, a, b) }
+
+//go:uintptrescapes
+func send(w, msg, a, b uintptr) uintptr { return win("SendMessageW", w, msg, a, b) }
 func setText(w uintptr, s string) {
 	user.NewProc("SetWindowTextW").Call(w, uintptr(unsafe.Pointer(wide(s))))
 }
@@ -80,6 +90,10 @@ type desk struct {
 	canCancel                                bool
 	clipMain, clipEmpty, clipTrim, clipMore  bool // Visible Clips sections, derived in layoutClips.
 	clipTrack                                bool
+	clipList, clipLarge, placedLarge         bool // The player can cover the clip list.
+	motion                                   motion
+	latest                                   string // Newest clip, shown on Home.
+	hasLatest                                bool
 	clipPanel                                int // 0, 159 for trim or 165 for more.
 	tab                                      int
 	controls                                 map[int]uintptr
@@ -201,6 +215,9 @@ func (d *desk) reveal(tab int) {
 	}
 }
 func (d *desk) show(n int) {
+	if d.tab == 0 && n != 0 {
+		win("KillTimer", d.w, 2)
+	}
 	if d.tab == 2 && n != 2 {
 		d.gallery.abort()
 		d.stopPlayback()
@@ -219,8 +236,12 @@ func (d *desk) show(n int) {
 		d.parts[i] = i == d.part
 	}
 	d.settingBar = d.part < 3
-	if n == 2 {
+	if n == 0 {
 		win("SetTimer", d.w, 2, 240, 0)
+		d.findLatest()
+	}
+	if n == 2 {
+		win("SetTimer", d.w, 2, 100, 0)
 		d.library()
 	}
 	d.drawScene()
@@ -246,7 +267,9 @@ func (d *desk) section(tab int, open *bool, build func()) {
 	n := len(d.tabs[tab])
 	build()
 	for _, w := range d.tabs[tab][n:] {
-		d.optional[w] = open
+		if d.optional[w] == nil { // An inner section wins.
+			d.optional[w] = open
+		}
 	}
 }
 
@@ -498,7 +521,11 @@ func (d *desk) refresh() {
 		} else {
 			d.text(43, "Test clip")
 		}
-		d.text(40, fmt.Sprintf("Save replay  ·  Alt + F%d", c.SaveKey))
+		if d.justSaved() {
+			d.text(40, "Saved")
+		} else {
+			d.text(40, fmt.Sprintf("Save replay  ·  Alt + F%d", c.SaveKey))
+		}
 		if s.Paused {
 			d.text(41, "Resume")
 		} else {
@@ -532,6 +559,15 @@ func (d *desk) sync(q panelRequest) {
 	r := d.call(q)
 	sort.Strings(r.Games)
 	d.current = r
+	if prev.Last != r.Last && strings.HasPrefix(r.Last, "Saved ") {
+		if d.tab == 0 {
+			d.findLatest()
+		}
+		if !d.motion.still && win("IsIconic", d.w) == 0 {
+			d.motion.saved = time.Now()
+			d.move()
+		}
+	}
 	if r.Error != "" {
 		d.dialog(r.Error, 48)
 	}
@@ -553,6 +589,7 @@ func (d *desk) sync(q panelRequest) {
 	}
 	d.refresh()
 }
+
 const settled = 0x7000 // Our own code: a list selection after its mouse click ended.
 
 func (d *desk) action(id, code int) {
@@ -563,8 +600,8 @@ func (d *desk) action(id, code int) {
 		if id < 103 {
 			d.showPreset()
 		}
-		if id == 115 && send(d.controls[115], 0x147, 0, 0) == 1 {
-			signal(settings{SaveSound: 1}, savedTone) // Preview the choice.
+		if k := int(send(d.controls[115], 0x147, 0, 0)); id == 115 && k > 0 {
+			signal(settings{SaveSound: 1}, savedTone(k)) // Preview the choice.
 		}
 		d.edited(true, unsaved)
 		return
@@ -624,7 +661,7 @@ func (d *desk) action(id, code int) {
 		return
 	}
 	if id == 61 && code == 1 {
-		if d.playback.player != 0 && d.playback.name == d.selected(61, d.listings) {
+		if d.playback.active() && d.playback.name == d.selected(61, d.listings) {
 			return // A click on the playing clip must not stop it.
 		}
 		d.selectClip()
@@ -641,10 +678,22 @@ func (d *desk) action(id, code int) {
 		id = 62
 		code = 0
 	}
+	if id == 140 && code == 1 { // The first click of a double click already toggled playback.
+		d.playAction(62)
+		id, code = 149, 0
+	}
 	if code != 0 {
 		return
 	}
 	switch id {
+	case 14:
+		win("ShowWindow", d.w, 6)
+	case 15:
+		win("PostMessageW", d.w, 16, 0, 0)
+	case 45, 46:
+		d.watchLatest()
+	case 140:
+		d.playAction(62)
 	case 10, 11, 12, 13:
 		d.show(id - 10)
 	case 180, 181, 182, 183:
@@ -699,7 +748,7 @@ func (d *desk) action(id, code int) {
 		d.editClip(id == 157)
 	case 158:
 		d.deleteClip()
-	case 62, 141, 142, 145, 146:
+	case 62, 141, 142, 145, 146, 149:
 		d.playAction(id)
 	case 148:
 		path, err := panelClip(d.listDir, d.selected(61, d.listings))
@@ -780,6 +829,7 @@ func (d *desk) toggle(change func(*settings)) {
 	}
 	for _, id := range []int{81, 90} {
 		win("InvalidateRect", d.controls[id], 0, 0)
+		d.move()
 	}
 }
 func (d *desk) setLimit() {
@@ -806,7 +856,7 @@ func fillArea(dc uintptr, r rect, color uintptr) {
 }
 func (d *desk) draw(item *drawItem) {
 	id := int(item.id)
-	if id == 61 || id == 140 {
+	if id == 61 || id == 140 || id == 45 {
 		d.drawClip(item)
 		return
 	}
@@ -823,6 +873,25 @@ func (d *desk) draw(item *drawItem) {
 func studioProc(w, msg, a, b uintptr) uintptr {
 	d := windowUI
 	switch msg {
+	case 0x83, 0x85: // No Windows frame: the page is the whole window.
+		return 0
+	case 0x86:
+		return win("DefWindowProcW", w, msg, a, ^uintptr(0)) // Do not repaint a frame.
+	case 0x84: // Empty space at the top and in the navigation pane drags the window.
+		var r rect
+		win("GetWindowRect", w, uintptr(unsafe.Pointer(&r)))
+		x, y := int(int16(b))-int(r.left), int(int16(b>>16))-int(r.top)
+		if y < d.px(70) || x < d.px(180) {
+			return 2
+		}
+		return 1
+	case pictureReady:
+		d.playback.waiting.Store(false)
+		if d.tab == 2 {
+			win("InvalidateRect", d.controls[140], 0, 0)
+			win("UpdateWindow", d.controls[140])
+		}
+		return 0
 	case 0x2c:
 		if a == 61 && b != 0 {
 			*(*uint32)(unsafe.Pointer(b + 16)) = uint32(d.px(clipRow))
@@ -846,8 +915,7 @@ func studioProc(w, msg, a, b uintptr) uintptr {
 			return 0
 		}
 		if b != 0 && b == d.controls[153] {
-			d.playback.volume = int(send(b, 0x400, 0, 0))
-			d.playback.sound()
+			d.playback.level(int(send(b, 0x400, 0, 0)), d.playback.muted)
 			return 0
 		}
 	case 0x2b:
@@ -857,7 +925,9 @@ func studioProc(w, msg, a, b uintptr) uintptr {
 		}
 	case 0x111:
 		if a&0xffff == 2 { // Escape closes an open tool, never the window.
-			if d.tab == 2 && d.clipPanel != 0 && !d.busy {
+			if d.tab == 2 && d.clipLarge && !d.busy {
+				d.action(149, 0)
+			} else if d.tab == 2 && d.clipPanel != 0 && !d.busy {
 				d.action(d.clipPanel, 0)
 			}
 			return 0
@@ -865,9 +935,13 @@ func studioProc(w, msg, a, b uintptr) uintptr {
 		d.action(int(a&0xffff), int(a>>16))
 		return 0
 	case 0x113:
+		if a == motionTimer {
+			d.step()
+			return 0
+		}
 		if a == 2 {
+			d.nextThumbnail()
 			if d.tab == 2 {
-				d.nextThumbnail()
 				d.pollPlayback()
 			}
 			return 0
@@ -950,7 +1024,6 @@ func nativeStudio() {
 		d.dpi = fitScale(d.dpi, int(area.right-area.left), int(area.bottom-area.top))
 	}
 	frame := rect{0, 0, int32(d.px(pageWidth)), int32(d.px(pageHeight))}
-	user.NewProc("AdjustWindowRectEx").Call(uintptr(unsafe.Pointer(&frame)), style, 0, 0)
 	width, height := int(frame.right-frame.left), int(frame.bottom-frame.top)
 	x := (int(win("GetSystemMetrics", 0)) - width) / 2
 	y := (int(win("GetSystemMetrics", 1)) - height) / 2
@@ -968,6 +1041,9 @@ func nativeStudio() {
 	d.w = w
 	d.drawScene()
 	darkTitle(w)
+	d.shapeWindow(width, height)
+	d.setUpPlayer()
+	d.setUpMotion()
 	d.build()
 	d.load(d.current.Config)
 	d.show(0)

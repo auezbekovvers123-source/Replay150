@@ -108,16 +108,31 @@ func TestCleanupKeepsFavorites(t *testing.T) {
 	}
 }
 func TestTone(t *testing.T) {
-	b := tone(660, 880)
-	if string(b[:4]) != "RIFF" || string(b[36:40]) != "data" || len(b) != 44+2*2200*2 {
-		t.Fatal(len(b))
+	tones := map[string][]byte{"added": addedTone(), "removed": removedTone(), "failed": failedTone()}
+	for i := 1; i < len(soundNames); i++ {
+		tones[soundNames[i]] = savedTone(i)
 	}
-	path := filepath.Join(t.TempDir(), "tone.wav")
-	if err := os.WriteFile(path, b, 0600); err != nil {
-		t.Fatal(err)
+	if len(makeSaved) != len(soundNames) {
+		t.Fatal("every sound needs a name")
 	}
-	if out, err := ff("-v", "error", "-xerror", "-i", path, "-f", "null", "-").CombinedOutput(); err != nil || len(out) != 0 {
-		t.Fatal(string(out), err)
+	for name, b := range tones {
+		path := filepath.Join(t.TempDir(), "tone.wav")
+		if err := os.WriteFile(path, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := ff("-v", "error", "-xerror", "-i", path, "-f", "null", "-").CombinedOutput(); err != nil || len(out) != 0 {
+			t.Fatal(name, string(out), err)
+		}
+		// Quiet enough for a game, short, and no click at either end.
+		peak, last := 0, 0
+		for i := 44; i+1 < len(b); i += 2 {
+			last = int(int16(uint16(b[i]) | uint16(b[i+1])<<8))
+			peak = max(peak, last, -last)
+		}
+		first := int(int16(uint16(b[44]) | uint16(b[45])<<8))
+		if peak > 12000 || peak < 6000 || len(b) > 44+toneRate*4*12/10 || first*first > 10000 || last*last > 10000 {
+			t.Fatal(name, peak, len(b), first, last)
+		}
 	}
 }
 func TestPickable(t *testing.T) {
@@ -135,7 +150,7 @@ func TestPickable(t *testing.T) {
 }
 func TestSaveSoundUpgrade(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	for body, want := range map[string]int{`{"FPS":60}`: 1, `{"FPS":60,"SaveSound":0}`: 0} {
+	for body, want := range map[string]int{`{"FPS":60}`: 1, `{"FPS":60,"SaveSound":0}`: 0, `{"FPS":60,"SaveSound":4}`: 4} {
 		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}

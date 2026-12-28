@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -127,30 +129,30 @@ func (d *desk) drawButton(item *drawItem) {
 	// One filled button per page: the thing most people came to do.
 	primary := id == 40 || id == 62 || id == 75 || id == 121 || id == 173 || id == 6 || id == 1
 	fg, font, flags := uintptr(textColor), d.normal, uintptr(0x825)
-	var g *glass
+	heat := d.warmth(item.window, hot)
+	g := glass{radius: buttonGlass.radius, tint: 0xffffff}
 	switch {
 	case off:
-		g, fg = &quietGlass, offColor
+		g, fg = quietGlass, offColor
 	case down:
-		g = &pressedGlass
+		g = pressedGlass
 	case primary:
-		g, fg, font = &mintGlass, inkColor, d.bold
-		if hot {
-			g = &mintHotGlass
-		}
+		g, fg, font = blend(mintGlass, mintHotGlass, heat), inkColor, d.bold
 	case chosen:
-		g, font = &chosenGlass, d.bold
+		g, font = chosenGlass, d.bold
 	case nav || part:
 		fg = mutedColor
 		if hot {
-			g, fg = &hoverGlass, textColor
+			fg = textColor
 		}
-	case hot:
-		g = &hoverGlass
+		g = blend(g, hoverGlass, heat)
 	default:
-		g = &buttonGlass
+		g = blend(buttonGlass, hoverGlass, heat)
 	}
-	if g != nil {
+	if off && (id == 14 || id == 15) {
+		fg = textColor
+	}
+	if g.fill > 0 {
 		g.scaled(d.dpi).pane(p, s.image, p.x, p.y, p.w, p.h)
 	}
 	if state&0x210 == 16 { // Focused, and moving by keyboard.
@@ -161,16 +163,79 @@ func (d *desk) drawButton(item *drawItem) {
 		r.left += int32(d.px(18))
 		flags = 0x824
 	}
+	if id == 14 || id == 15 {
+		d.drawSign(dc, r, id == 15)
+		return
+	}
 	d.write(dc, r, getText(item.window), fg, font, flags)
+}
+
+// warmth is how far a button is into its hover, 0 to 1.
+func (d *desk) warmth(w uintptr, hot bool) float64 {
+	goal := 0.0
+	if hot {
+		goal = 1
+	}
+	if d.motion.still || d.motion.heat == nil || d.sheet != nil && d.sheet.w == win("GetParent", w) {
+		return goal
+	}
+	at := d.motion.heat[w]
+	if at != goal {
+		d.motion.heat[w] = at
+		d.move()
+	}
+	return at
+}
+
+// drawSign draws the minimize line or the close cross.
+func (d *desk) drawSign(dc uintptr, r rect, cross bool) {
+	pen := paint("CreatePen", 0, uintptr(max(d.px(2), 1)), textColor)
+	old := paint("SelectObject", dc, pen)
+	x, y, n := uintptr(r.right/2), uintptr(r.bottom/2), uintptr(d.px(5))
+	line := func(a, b, c, e uintptr) {
+		paint("MoveToEx", dc, a, b, 0)
+		paint("LineTo", dc, c, e)
+	}
+	if cross {
+		line(x-n, y-n, x+n+1, y+n+1)
+		line(x+n, y-n, x-n-1, y+n+1)
+	} else {
+		line(x-n, y, x+n+1, y)
+	}
+	paint("SelectObject", dc, old)
+	paint("DeleteObject", pen)
+}
+
+// shapeWindow rounds the frameless window. Windows 11 does it smoothly itself.
+func (d *desk) shapeWindow(w, h int) {
+	win("SetWindowPos", d.w, 0, 0, 0, 0, 0, 0x37) // Apply the frameless size.
+	round := int32(2)
+	if p := syscall.NewLazyDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute"); p.Find() == nil {
+		if v, _, _ := p.Call(d.w, 33, uintptr(unsafe.Pointer(&round)), 4); int32(v) >= 0 {
+			return
+		}
+	}
+	n := uintptr(d.px(20))
+	win("SetWindowRgn", d.w, paint("CreateRoundRectRgn", 0, 0, uintptr(w+1), uintptr(h+1), n, n), 1)
 }
 
 // A switch shows its state by position and color. Its text is for screen readers.
 func (d *desk) drawSwitch(item *drawItem, p, src *picture) {
-	c := d.current.Config
-	on := item.id == 90 && c.BatterySaver || item.id == 81 && c.Updates || item.id == 82 && d.current.Startup
+	on, at := d.switchOn(item.id), 0.0
+	if on {
+		at = 1
+	}
+	if m := &d.motion; !m.still {
+		if was, seen := m.knob[item.window]; !seen {
+			m.knob[item.window] = at
+		} else if was != at {
+			at = was
+			d.move()
+		}
+	}
 	g, knob := fieldGlass, glass{radius: 20, bevel: 6, tint: 0xf4f2f0, fill: 0.94, rim: 1, shadow: 3}
 	g.radius = 20
-	if on {
+	if at > 0.5 {
 		g = mintGlass
 	} else if item.window == d.hot {
 		g = hoverGlass
@@ -180,9 +245,7 @@ func (d *desk) drawSwitch(item *drawItem, p, src *picture) {
 	g.scaled(d.dpi).pane(p, src, p.x, p.y+top, p.w, h)
 	gap := d.px(3)
 	x, w := p.x+gap, h-2*gap+d.px(6)
-	if on {
-		x = p.x + p.w - gap - w
-	}
+	x += int(float64(p.w-2*gap-w) * at)
 	knob.scaled(d.dpi).pane(p, src, x, p.y+top+gap, w, h-2*gap)
 	if item.itemState&0x210 == 16 {
 		focused(buttonGlass, d.dpi, p, src)
@@ -207,6 +270,18 @@ func (d *desk) drawMeter(item *drawItem) {
 		part = float64(d.current.Seconds) / float64(n)
 	}
 	d.tube(p, s.image, p.x, p.y+d.px(2), p.w, p.h-d.px(4), part)
+	if d.justSaved() { // A band of light runs along the footage that was just saved.
+		at := time.Since(d.motion.saved).Seconds() / 0.9
+		for i := 0; i < len(p.pix); i += 4 {
+			along := float64(i/4%p.w) / (float64(p.w) * max(part, 0.05))
+			if away := math.Abs(along - at*1.3); away < 0.22 && along < 1 && p.pix[i+1] > 120 {
+				k := (1 - away/0.22) * 0.8
+				for c := 0; c < 3; c++ {
+					p.pix[i+c] += byte(float64(255-p.pix[i+c]) * k)
+				}
+			}
+		}
+	}
 	p.put(item.dc, x, y)
 }
 
@@ -371,6 +446,9 @@ func (d *desk) dispatch(w uintptr, m *[8]uintptr) {
 	d.track(m[0], uint32(m[1]))
 	if uint32(m[1]) == 0x100 && m[2] == 13 && d.buttons[m[0]] {
 		send(m[0], 0xf5, 0, 0)
+		return
+	}
+	if uint32(m[1]) == 0x100 && d.shortcut(m[0], m[2]) {
 		return
 	}
 	if hit, _, _ := user.NewProc("IsDialogMessageW").Call(w, uintptr(unsafe.Pointer(m))); hit == 0 {

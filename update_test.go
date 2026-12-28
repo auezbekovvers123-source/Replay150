@@ -7,7 +7,7 @@ import (
 )
 
 func TestUpdateVersion(t *testing.T) {
-	for _, tag := range []string{"v0.2.16-beta.1", "v0.2.16", "v0.3.0", "v1.0.0"} {
+	for _, tag := range []string{"v0.2.17-beta.1", "v0.2.17", "v0.3.0", "v1.0.0"} {
 		if !later(tag, currentVersion) {
 			t.Fatal(tag)
 		}

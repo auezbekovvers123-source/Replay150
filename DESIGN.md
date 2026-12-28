@@ -8,5 +8,7 @@ Studio is a dark control panel for a game recorder, made of glass over soft colo
 - **Color:** mint marks buffered footage, the one primary button on a page, switches that are on, the current choice and keyboard focus. Favorites borrow it. Do not add other uses.
 - **Layout:** four pages. Each is a title and up to three surfaces beside the navigation. `pages_windows.go` holds every position.
 - **States:** every button has rest, hover, pressed, disabled and keyboard focus. `TestGlassTextContrast` keeps text at 4.5:1 or better on every surface.
-- **Cost:** nothing animates or blurs live. A page is drawn once when it changes, a control when its state changes. Nothing here runs in the recorder process.
+- **Cost:** no live blur. A page is drawn once when it changes. Hover, switches and the save light move for well under a second (`motion_windows.go`), follow the Windows animation setting, and the timer stops when they settle. Nothing here runs in the recorder process.
+- **Window:** no Windows frame. The top and the navigation pane drag it. Minimize and Close sit at the top right.
+- **Sound:** short, soft and made in `sound.go`. Peaks stay near a third of full volume so a save never covers a game.
 - **Copy:** say what a button does. Every status has text. Explain a setting in one line beside it.

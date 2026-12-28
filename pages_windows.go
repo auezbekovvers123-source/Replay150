@@ -41,7 +41,9 @@ func (d *desk) surfaces() []surface {
 			}
 		}
 	case 2:
-		if d.clipMain {
+		if d.clipMain && d.clipLarge {
+			s = append(s, surface{left, 76, 688, 512, false})
+		} else if d.clipMain {
 			s = append(s, surface{left, 76, 268, 512, true}, surface{476, 76, 408, 512, false})
 			if d.clipTrim {
 				s = append(s, surface{600, 444, 72, 34, true}, surface{796, 444, 72, 34, true})
@@ -92,8 +94,13 @@ func (d *desk) build() {
 		name string
 	}{{38, "Game"}, {33, "Quality"}, {37, "Audio"}, {35, "Last save"}} {
 		d.caption(0, 0, row.name, 220, 338+i*34, 100, 24)
-		d.label(0, row.id, "", 330, 338+i*34, 530, 24+i/3*20, 0) // Save errors can need two lines.
+		d.label(0, row.id, "", 330, 338+i*34, 336, 24+i/3*20, 0) // Save errors can need two lines.
 	}
+	d.section(0, &d.hasLatest, func() {
+		d.add(0, 45, "STATIC", "", 0x10d, 684, 338, 176, 99, 0)
+		d.caption(0, 47, "", 684, 444, 176, 24)
+		d.button(0, 46, "Watch", 684, 474, 176)
+	})
 	d.button(0, 44, "Show details", 220, 526, 150)
 	d.section(0, &d.expanded, func() { d.caption(0, 34, "", 386, 524, 474, 46) })
 
@@ -101,6 +108,10 @@ func (d *desk) build() {
 	d.galleryControls()
 	d.profileControls()
 	d.pickerControls()
+	// The window's own buttons come last in the Tab order.
+	for i, title := range []string{"Minimize", "Close"} {
+		d.buttons[d.add(-1, 14+i, "BUTTON", title, 0x1000b, 804+i*42, 24, 38, 38, d.heading)] = true
+	}
 }
 
 func (d *desk) combo(t, id, x, y, w int) uintptr {
@@ -183,7 +194,6 @@ func limitName(gb int) string {
 }
 
 func (d *desk) galleryControls() {
-	d.playback.volume = 80
 	d.section(2, &d.clipEmpty, func() {
 		d.label(2, 167, "", 220, 100, 620, 28, d.bold)
 		d.caption(2, 168, "", 220, 134, 620, 48)
@@ -191,11 +201,11 @@ func (d *desk) galleryControls() {
 	})
 	d.section(2, &d.clipMain, func() {
 		d.caption(2, 60, "", 286, 33, 170, 24)
-		d.combo(2, 154, 676, 28, 208)
+		d.combo(2, 154, 632, 28, 160)
 		// Fixed-height owner drawn rows retain standard keyboard navigation.
-		d.add(2, 61, "LISTBOX", "", 0x200151, 204, 86, 252, 492, 0)
+		d.section(2, &d.clipList, func() { d.add(2, 61, "LISTBOX", "", 0x200151, 204, 86, 252, 492, 0) })
 		send(d.controls[61], 0x1a0, 0, uintptr(d.px(clipRow)))
-		d.add(2, 140, "STATIC", "", 0xd, 492, 92, 376, 212, 0)
+		d.add(2, 140, "STATIC", "", 0x10d, 492, 92, 376, 212, 0)
 		d.slider(2, 150, 490, 314, 288)
 		send(d.controls[150], 0x417, 0, 50)  // Arrow keys move 5 s.
 		send(d.controls[150], 0x415, 0, 100) // Page keys move 10 s.
@@ -208,13 +218,16 @@ func (d *desk) galleryControls() {
 		send(d.controls[153], 0x417, 0, 10)
 		send(d.controls[153], 0x415, 0, 20)
 		send(d.controls[153], 0x405, 1, 80)
-		d.button(2, 157, "Favorite", 492, 396, 120)
-		d.button(2, 159, "Trim", 620, 396, 120)
-		d.button(2, 165, "More", 748, 396, 120)
+		d.section(2, &d.clipList, func() {
+			d.button(2, 157, "Favorite", 492, 396, 100)
+			d.button(2, 159, "Trim", 600, 396, 82)
+			d.button(2, 165, "More", 690, 396, 82)
+		})
+		d.button(2, 149, "Enlarge", 780, 396, 88)
 		d.caption(2, 68, "", 492, 534, 376, 44)
 	})
 	// Only clips with a separate microphone track need this choice.
-	d.section(2, &d.clipTrack, func() { d.button(2, 146, "Audio", 476, 24, 188) })
+	d.section(2, &d.clipTrack, func() { d.button(2, 146, "Audio", 476, 24, 148) })
 	d.section(2, &d.clipTrim, func() {
 		d.button(2, 151, "Set start", 492, 442, 100)
 		d.edit(2, 65, "0", 608, 452, 56)
@@ -233,7 +246,7 @@ func (d *desk) galleryControls() {
 }
 
 func (d *desk) profileControls() {
-	d.button(3, 78, "Add game", 724, 24, 160)
+	d.button(3, 78, "Add game", 632, 24, 160)
 	d.add(3, 71, "LISTBOX", "", 0x200151, 204, 86, 252, 492, 0)
 	send(d.controls[71], 0x1a0, 0, uintptr(d.px(42)))
 	d.label(3, 74, "", 496, 92, 368, 26, d.bold)

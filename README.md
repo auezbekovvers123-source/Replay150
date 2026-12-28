@@ -1,4 +1,4 @@
-# Replay150 Studio 0.2.15 Preview
+# Replay150 Studio 0.2.16 Preview
 
 Save the last 2 minutes and 30 seconds of gameplay as an MP4.
 
@@ -12,7 +12,7 @@ Already on 0.2.x? Choose **Check for updates** in the tray. From an older 2.x bu
 
 Windows 11 x64 with NVIDIA NVENC or AMD Radeon AMF. The replay buffer stays in memory. Recording uses GPU resources and may affect frame rates or battery life. Setup is unsigned, so Windows may show a warning. Desktop audio, including calls, is recorded by default. The microphone is off.
 
-## New design in 0.2.15
+## New design in 0.2.15 and 0.2.16
 
 Studio now has four pages: **Home**, **Clips**, **Games** and **Settings**. Everything from Recording, Updates and Tools is in Settings, under **Recording**, **Audio and keys**, **Advanced** and **App**.
 
@@ -26,7 +26,7 @@ The first time Studio opens it lists running apps. Start your game, select it an
 
 **Games** lets you select a remembered executable and override resolution, frame rate, bitrate, encoder or codec. Each Default field follows Settings. **Use defaults** removes the overrides for that game. Save a replay before changing its profile. Audio, storage and privacy stay global. Profiles live locally in profiles.json.
 
-**Clips** loads thumbnails for visible recordings on demand. Select a clip and choose Play or double-click it. Drag the seek bar or skip five seconds, adjust volume, mute or switch playback and microphone tracks on dual-track Replay150 clips. Changing tracks reopens the clip near the current position. Select another clip or leave Clips to release playback. Windows Media Foundation and installed codecs determine playback support. If a clip cannot play, choose **More → Other player**.
+**Clips** loads thumbnails for visible recordings on demand. Select a clip and choose Play or double-click it. Drag the seek bar or skip five seconds, adjust volume, mute or switch playback and microphone tracks on dual-track Replay150 clips. Changing tracks reopens the clip near the current position. Select another clip or leave Clips to release playback. The app's own FFmpeg decodes clips in a separate process, so no Windows codec is needed. **Enlarge** fills the page. Space plays or pauses, the arrow keys skip, F enlarges and M mutes. If a clip cannot play, choose **More → Other player**.
 
 The preview cache holds up to twelve 352 × 198 BGRA images in Studio memory. Closing Studio leaves the tray recorder running. No playback component runs in the capture loop.
 
@@ -38,7 +38,7 @@ Clips saved from this version show their game and length. Filter by game or favo
 
 Favorites are never removed by automatic cleanup and do not count toward its limit. Deleting one yourself still works.
 
-**Settings → Recording** opens with three quality presets and the common options. Encoder, codec, buffer limit and adaptive recording are under **Advanced**. **Save sound** is on by default. Rising notes mean the replay was saved, falling notes mean it was not. Single notes confirm adding or removing a game with the shortcut. The Windows notification is silent while the sound is on. With desktop audio recording, the tone can be heard in the next clip.
+**Settings → Recording** opens with three quality presets and the common options. Encoder, codec, buffer limit and adaptive recording are under **Advanced**. **Save sound** is on by default. Choose Glass, Bubble, Marimba or Arcade; picking one plays it. A low falling sound means the replay was not saved. Short single sounds confirm adding or removing a game with the shortcut. The Windows notification is silent while the sound is on. With desktop audio recording, the tone can be heard in the next clip.
 
 While a game records, the check that decodes a one-second sample now backs off from every 25 seconds to every 100 seconds when footage is healthy. A sharp drop in segment size triggers an earlier check. These checks run at idle CPU priority. The effect on frame times has not been measured.
 

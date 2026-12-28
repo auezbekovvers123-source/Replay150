@@ -1,4 +1,4 @@
-Replay150 Studio 0.2.15 Preview | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
+Replay150 Studio 0.2.16 Preview | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
 
 Quit any previous Replay150 from its tray icon before updating.
 Run Replay150-Setup.exe and confirm installation once. Free Alt+F10 if
@@ -7,13 +7,13 @@ This beta is unsigned.
 The installer writes to %LOCALAPPDATA%\Replay150 and registers Replay150
 under your Windows account's Run key.
 
-Studio 0.2.15
+Studio 0.2.16
 Open Games to customize video settings per remembered executable.
 Global fields follow Recording. Save first before changing an active profile.
 In Clips, select a replay and choose Play. Use the audio button for dual-track
-clips. If Windows cannot decode the clip, choose More, then Other player.
+clips. Enlarge fills the page. If a clip cannot play, choose Other player in More.
 Favorites are kept by automatic cleanup. Delete uses the Recycle Bin.
-Save sound in Recording plays a tone after each save. It starts on.
+Pick a save sound in Settings, Audio and keys. It starts on.
 
 2.2 capture changes
 Source resolution keeps the initial game window size rounded down to even

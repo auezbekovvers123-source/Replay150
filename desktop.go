@@ -107,8 +107,10 @@ func nativeChoices(i int) []int {
 		return choices[i]
 	}
 	switch i {
-	case 7, 8, 9, 14, 15:
+	case 7, 8, 9, 14:
 		return []int{0, 1}
+	case 15:
+		return []int{0, 1, 2, 3, 4}
 	case 10:
 		return []int{0, 128, 256, 512, 1024}
 	case 11, 16:
@@ -138,7 +140,7 @@ func nativeOption(i, v int) string {
 	case 14:
 		return []string{"Off (fixed FPS)", "On (adaptive FPS)"}[v]
 	case 15:
-		return []string{"Off", "On"}[v]
+		return soundNames[v]
 	case 16:
 		return []string{"Original", "Stretch to 16:9", "Stretch to 16:10"}[v]
 	case 13:

@@ -324,7 +324,7 @@ func ready() {
 		if r := []rune(text); len(r) > 220 {
 			text = string(r[:220]) + "…"
 		}
-		systray.Notify(title, text, cfg.SaveSound == 1)
+		systray.Notify(title, text, cfg.SaveSound > 0)
 	}
 	addGame := func(path string) error {
 		if games[path] {
@@ -377,7 +377,7 @@ func ready() {
 	}
 	queue := func(a *session, sample bool) {
 		if pending >= cap(jobs) {
-			tell("Replay queue full", "Three saves in progress. Try again shortly.", failedTone)
+			tell("Replay queue full", "Three saves in progress. Try again shortly.", failedTone())
 			setLast("Save skipped | queue full")
 			return
 		}
@@ -440,14 +440,14 @@ func ready() {
 		if res.err != nil {
 			setLast("Save failed. " + res.err.Error())
 			logEvent("save failed")
-			tell("Replay not saved", res.err.Error(), failedTone)
+			tell("Replay not saved", res.err.Error(), failedTone())
 			return
 		}
 		logEvent(fmt.Sprintf("save completed in %d ms", res.elapsed.Milliseconds()))
 		setLast(fmt.Sprintf("Saved %s in %d ms", res.name, res.elapsed.Milliseconds()))
-		signal(cfg, savedTone)
+		signal(cfg, savedTone(cfg.SaveSound))
 		if cfg.Notice != 0 {
-			systray.Notify("Replay saved", res.name, cfg.Notice == 2 || cfg.SaveSound == 1)
+			systray.Notify("Replay saved", res.name, cfg.Notice == 2 || cfg.SaveSound > 0)
 		}
 	}
 	active := false
@@ -959,17 +959,17 @@ func ready() {
 			}
 		case path := <-selectGame:
 			if path == "" {
-				tell("Game not added", "Windows did not identify this window. Focus the game itself and try again.", failedTone)
+				tell("Game not added", "Windows did not identify this window. Focus the game itself and try again.", failedTone())
 				continue
 			}
-			title, text, wav := "Game added", gameLabel(path)+" will be recorded while it is focused.", addedTone
+			title, text, wav := "Game added", gameLabel(path)+" will be recorded while it is focused.", addedTone()
 			edit := addGame
 			if games[path] {
-				title, text, wav = "Game removed", gameLabel(path)+" will no longer be recorded.", removedTone
+				title, text, wav = "Game removed", gameLabel(path)+" will no longer be recorded.", removedTone()
 				edit = removeGame
 			}
 			if err := edit(path); err != nil {
-				title, text, wav = "Game list not saved", err.Error(), failedTone
+				title, text, wav = "Game list not saved", err.Error(), failedTone()
 			}
 			tell(title, text, wav)
 		case <-forget.ClickedCh:
@@ -1012,7 +1012,7 @@ func ready() {
 			}
 			if a == nil {
 				setLast("Save failed | " + previous)
-				tell("Nothing to save yet", "Keep the game focused for 15 seconds. "+previous, failedTone)
+				tell("Nothing to save yet", "Keep the game focused for 15 seconds. "+previous, failedTone())
 				continue
 			}
 			queue(a, false)
@@ -1050,7 +1050,7 @@ func healthCommand(args ...string) *exec.Cmd {
 
 // The tone is played from memory and never waits for the audio device.
 func signal(cfg settings, wav []byte) {
-	if cfg.SaveSound == 1 {
+	if cfg.SaveSound > 0 {
 		syscall.NewLazyDLL("winmm.dll").NewProc("PlaySoundW").Call(uintptr(unsafe.Pointer(&wav[0])), 0, 7) // ASYNC | NODEFAULT | MEMORY
 	}
 }
