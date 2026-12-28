@@ -13,7 +13,7 @@ Global fields follow Recording. Save first before changing an active profile.
 In Clips, select a replay and choose Play. Use the audio button for dual-track
 clips. If Windows cannot decode the clip, choose Open externally.
 Favorites are kept by automatic cleanup. Delete uses the Recycle Bin.
-Save sound in Recording plays a tone after each save. It starts off.
+Save sound in Recording plays a tone after each save. It starts on.
 
 2.2 capture changes
 Source resolution keeps the initial game window size rounded down to even
@@ -119,8 +119,8 @@ plus overhead. Higher FPS and resolution can increase GPU load.
 After confirmation, Restore defaults returns to 720p30, 4 Mbps, 2:30, 128 kbps, cursor hidden.
 
 First game
-Focus the actual game window and press Ctrl+Alt+F9 once. Dismiss
-the confirmation and return to the game. This remembers its executable
+Open Studio, start your game and pick it from the list. You can also
+focus the game and press Ctrl+Alt+F9 once. This remembers its executable
 path in games.json. Repeat for each game. Press the same shortcut again
 to remove a game or choose Forget all games in the tray to reset the list.
 Any focused window from a selected executable can be recorded. Avoid

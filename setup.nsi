@@ -43,7 +43,7 @@ Function .onInit
   Abort
   fresh:
   !insertmacro CheckRunning
-  MessageBox MB_OKCANCEL "Install Replay150 and start it at sign-in?$\r$\n$\r$\nPress Ctrl+Alt+F9 once in each game to enable display buffering, including on battery. Desktop audio is on by default, microphone off. Press Alt+F10 to save.$\r$\n$\r$\nRadeon users should select AMD AMF in tray settings." IDOK approved
+  MessageBox MB_OKCANCEL "Install Replay150 and start it at sign-in?$\r$\n$\r$\nReplay150 opens after setup so you can pick your games. Only those games are recorded, including on battery. Press Alt+F10 to save.$\r$\n$\r$\nDesktop audio is on by default and includes calls. The microphone is off.$\r$\n$\r$\nRadeon users should select AMD AMF in tray settings." IDOK approved
   Abort
   approved:
 FunctionEnd
@@ -66,7 +66,10 @@ Section
   WriteRegStr HKCU "${APP}" "DisplayName" "Replay150 Studio"
   WriteRegStr HKCU "${APP}" "DisplayVersion" "0.2.10"
   WriteRegStr HKCU "${APP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  StrCmp $upgrading "yes" 0 +3
   Exec '"$INSTDIR\Replay150.exe"'
+  Goto +2
+  Exec '"$INSTDIR\Replay150.exe" --open'
   IfErrors 0 +2
   MessageBox MB_OK "Setup could not complete all steps. Check your account permissions and run Setup again."
 SectionEnd

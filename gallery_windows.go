@@ -94,13 +94,8 @@ func (d *desk) showDetails() {
 	if info.Favorite {
 		d.text(157, "Unfavorite")
 	}
-	on := uintptr(0)
-	if name != "" {
-		on = 1
-	}
-	for _, id := range []int{155, 156, 157, 158, 62, 67, 148, 151, 152} {
-		win("EnableWindow", d.controls[id], on)
-	}
+	d.enable(name != "", 155, 156, 157, 158, 62, 65, 66, 67, 148)
+	d.playerState()
 }
 func (d *desk) editClip(toggle bool) {
 	name := d.selected(61, d.listings)

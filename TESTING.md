@@ -30,7 +30,8 @@ Tests cover settings, encoder argument generation, audio clock catch-up, silent 
 - With a small cleanup limit in a disposable folder, preview the oldest clip while saving. Stop, save again and confirm the old clip is then removed.
 - Save in two games and check the game, length and filter. Rename, favorite and delete a clip, including one that is playing. Restore it from the Recycle Bin and confirm its title returns.
 - Pause at two points and use Set start and Set end. Check the trimmed copy.
-- Turn on Save sound. Save in fullscreen, then save with no buffer and confirm the two tones differ.
+- Install fresh. Studio should open on the game picker, list a running game within two seconds and move to Overview after adding it.
+- In fullscreen, save, save with no buffer and add or remove a game with the shortcut. The game must keep focus every time and the tones must differ.
 - With a small cleanup limit in a disposable folder, favorite the oldest managed clip and confirm later saves keep it.
 - Compare frame-time spikes over ten minutes with 0.2.9. Freeze or cover the game picture and confirm a warning still appears.
 - Play silent, playback-only, dual-track and HEVC clips. Verify both audio choices, pause, skip, mute, stop, external fallback and trim. Check that Stop releases the file and returning to the tray leaves no preview process.

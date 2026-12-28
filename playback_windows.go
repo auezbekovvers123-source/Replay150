@@ -133,10 +133,18 @@ func (p *playback) sound() {
 	com(p.player, mfSetMute, mute)
 }
 func mediaLabel(t int64) string { s := t / 10000000; return fmt.Sprintf("%d:%02d", s/60, s%60) }
+// Player controls work only while a clip is open.
+func (d *desk) playerState() {
+	p := &d.playback
+	open := p.player != 0 && p.opening.IsZero()
+	d.enable(open, 141, 142, 150, 151, 152)
+	d.enable(p.player != 0, 149)
+	d.enable(open && p.dual, 146)
+}
 func (d *desk) stopPlayback() {
 	d.playback.close()
 	send(d.controls[150], 0x405, 1, 0)
-	win("EnableWindow", d.controls[150], 0)
+	d.playerState()
 	d.text(62, "Play")
 	d.text(146, "Audio")
 	d.text(147, "")
@@ -183,7 +191,7 @@ func (d *desk) pollPlayback() {
 		d.text(62, "Play")
 	}
 	p.position = p.clock(mfGetPosition)
-	win("EnableWindow", d.controls[150], 1)
+	d.playerState()
 	if !p.dragging {
 		d.showPosition(p.position)
 	}
@@ -194,7 +202,7 @@ func (d *desk) pollPlayback() {
 			d.text(146, "Playback")
 		}
 	} else {
-		d.text(146, "Single / silent")
+		d.text(146, "One track")
 	}
 }
 
@@ -241,6 +249,7 @@ func (d *desk) playAction(id int) {
 			return
 		}
 		p.name = d.selected(61, d.listings)
+		d.playerState()
 		d.text(68, "Use the audio button to switch between recorded tracks.")
 		return
 	}

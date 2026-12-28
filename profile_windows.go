@@ -10,6 +10,7 @@ func (d *desk) profileControls() {
 	d.label(3, 70, "", 218, 78, 620, 46, 0)
 	d.add(3, 71, "LISTBOX", "", 0xa10101, 218, 130, 620, 116, 0)
 	d.label(3, 74, "", 218, 256, 625, 27, d.bold)
+	d.button(3, 78, "Add game", 630, 24, 208)
 	for i, label := range []string{"Resolution", "Frame rate", "Video bitrate", "Encoder", "Codec"} {
 		x, y := 218+i%3*212, 292+i/3*66
 		d.label(3, 0, label, x, y, 200, 21, 0)
@@ -27,8 +28,10 @@ func (d *desk) loadProfile() {
 	d.profileGlobal = d.current.Config
 	global := nativeFields(&d.profileGlobal)
 	d.text(74, "Video settings    /    "+gameLabel(name))
+	d.enable(name != "", 72, 75, 130, 131, 132, 133, 134)
+	d.enable(d.profileBase != (videoProfile{}), 76)
 	if name == "" {
-		d.text(74, "Select a remembered game")
+		d.text(74, "Add a game to give it its own video settings")
 	}
 	d.loading = true
 	defer func() { d.loading = false }()

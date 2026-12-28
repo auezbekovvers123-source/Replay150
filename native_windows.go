@@ -50,7 +50,10 @@ type desk struct {
 
 	fieldBrush                                   uintptr
 	w, instance, bg, normal, bold, heading, hero uintptr
-	tabs                                         [6][]uintptr
+	tabs                                         [7][]uintptr
+	nav                                          int // Highlighted page. The game picker has no button of its own.
+	running                                      []string
+	canCancel                                    bool
 	tab                                          int
 	controls                                     map[int]uintptr
 	config                                       settings
@@ -127,6 +130,17 @@ func (d *desk) text(id int, s string) {
 		setText(w, s)
 	}
 }
+func (d *desk) enable(on bool, ids ...int) {
+	for _, id := range ids {
+		w, v := d.controls[id], uintptr(0)
+		if on {
+			v = 1
+		} else if win("GetFocus") == w {
+			win("SetFocus", d.controls[10+d.nav]) // Never strand keyboard focus.
+		}
+		win("EnableWindow", w, v)
+	}
+}
 func (d *desk) dialog(s string, flags uintptr) bool {
 	v, _, _ := user.NewProc("MessageBoxW").Call(d.w, uintptr(unsafe.Pointer(wide(s))), uintptr(unsafe.Pointer(wide("Replay150 Studio"))), flags)
 	return v == 6
@@ -144,6 +158,14 @@ func (d *desk) show(n int) {
 		d.stopPlayback()
 		win("KillTimer", d.w, 2)
 	}
+	d.nav = n
+	if n == pickPage {
+		d.nav = 3
+	}
+	if n == 0 && len(d.current.Games) == 0 {
+		n = pickPage // Nothing on Overview works before the first game.
+	}
+	d.canCancel = d.nav == 3
 	d.tab = n
 	for i, set := range d.tabs {
 		for _, w := range set {
@@ -153,7 +175,13 @@ func (d *desk) show(n int) {
 			}
 			win("ShowWindow", w, mode)
 		}
-		win("InvalidateRect", d.controls[10+i], 0, 1)
+		if i < 6 {
+			win("InvalidateRect", d.controls[10+i], 0, 1)
+		}
+	}
+	if n == pickPage {
+		d.running = nil
+		d.showRunning()
 	}
 	if n == 2 {
 		win("SetTimer", d.w, 2, 240, 0)
@@ -201,10 +229,10 @@ func (d *desk) build() {
 	d.button(0, 44, "Show details", 218, 424, 186)
 	d.section(0, &d.expanded, func() { d.label(0, 34, "", 218, 474, 620, 48, 0) })
 	d.button(0, 43, "Test clip (10 s)", 635, 24, 203)
-	d.label(0, 36, "", 218, 535, 620, 30, 0)
 	d.button(1, 163, "Advanced settings", 630, 24, 208)
 	d.fields()
 	d.galleryControls()
+	d.pickerControls()
 	d.profileControls()
 	d.label(4, 0, "Replay150 Studio  "+currentVersion, 218, 98, 620, 40, d.heading)
 	d.label(4, 0, "Check GitHub for newer releases. You choose whether to download and restart. Automatic checks only notify you.", 218, 164, 615, 72, 0)
@@ -506,7 +534,8 @@ func (d *desk) refresh() {
 		} else {
 			d.text(41, "Pause and clear")
 		}
-		d.text(36, fmt.Sprintf("Press Ctrl + Alt + F%d in a game to register or remove it.", c.GameKey))
+		d.enable(s.Seconds > 0, 40)
+		d.enable(!s.Paused, 43)
 	case 1:
 		if d.dirty && d.config != c {
 			d.text(123, "Settings changed elsewhere. Reload before applying.")
@@ -551,6 +580,13 @@ func (d *desk) sync(q panelRequest) {
 	if !d.dirty && r.Config != d.config {
 		d.load(r.Config)
 	}
+	if first := len(r.Games) == 0; d.nav == 0 && first != (d.tab == pickPage) {
+		d.show(0)
+		return
+	}
+	if d.tab == pickPage {
+		d.showRunning()
+	}
 	if d.tab == 3 && strings.Join(prev.Games, "|") != strings.Join(r.Games, "|") {
 		d.gameList()
 	}
@@ -568,12 +604,22 @@ func (d *desk) action(id, code int) {
 		if id < 103 {
 			d.showPreset()
 		}
+		if id == 115 && send(d.controls[115], 0x147, 0, 0) == 1 {
+			signal(settings{SaveSound: 1}, savedTone) // Preview the choice.
+		}
 		d.text(123, "Unsaved changes. Apply to update the recorder.")
 		return
 	}
 	if id == 71 && code == 1 {
 		d.loadProfile()
 		return
+	}
+	if id == 171 && code == 1 {
+		d.enable(d.selected(171, d.running) != "", 173)
+		return
+	}
+	if id == 171 && code == 2 {
+		id, code = 173, 0
 	}
 	if id >= 130 && id < 135 && code == 1 {
 		d.text(77, "Unsaved profile. Save before selecting another game.")
@@ -675,6 +721,20 @@ func (d *desk) action(id, code int) {
 		d.text(68, "Saving trimmed copy...")
 		win("EnableWindow", d.controls[67], 0)
 		go func() { d.trimDone <- d.call(q) }()
+	case 78:
+		d.show(pickPage)
+	case 174:
+		d.show(3)
+	case 173:
+		path := d.selected(171, d.running)
+		if path == "" {
+			return
+		}
+		back := d.nav
+		d.sync(panelRequest{Action: "add", Name: path})
+		if d.current.Error == "" && d.tab == pickPage {
+			d.show(back)
+		}
 	case 75, 76:
 		d.saveProfile(id == 76)
 	case 72:
@@ -769,13 +829,16 @@ func (d *desk) draw(item *drawItem) {
 		bg = paper
 		fg = mutedColor
 	}
-	if id == d.tab+10 || id == 40 || id == 121 || id == 62 || id == 75 || id >= 160 && id < 163 && id-160 == d.preset() {
+	if id == d.nav+10 || id == 40 || id == 121 || id == 62 || id == 75 || id == 173 || id >= 160 && id < 163 && id-160 == d.preset() {
 		bg = mint
 		fg = paper
 	}
 	if item.itemState&1 != 0 {
 		bg = 0x635344
 		fg = textColor
+	}
+	if item.itemState&4 != 0 { // ODS_DISABLED
+		bg, fg = 0x28221d, 0x6d645c
 	}
 	fillArea(dc, r, bg)
 	old := paint("SelectObject", dc, d.bold)
@@ -799,7 +862,7 @@ func studioProc(w, msg, a, b uintptr) uintptr {
 	case 0x138:
 		paint("SetBkColor", a, paper)
 		paint("SetTextColor", a, textColor)
-		if b == d.controls[2] || b == d.controls[36] {
+		if b == d.controls[2] || b == d.controls[175] {
 			paint("SetTextColor", a, mutedColor)
 		}
 		if b == d.controls[31] || b == d.controls[1] || b == d.controls[3] {

@@ -26,12 +26,15 @@ func tone(notes ...float64) []byte {
 	for i, hz := range notes {
 		for n := 0; n < length; n++ {
 			fade := math.Sin(math.Pi * float64(n) / length)
-			v := 5000 * fade * math.Sin(2*math.Pi*hz*float64(n)/rate)
+			v := 9000 * fade * math.Sin(2*math.Pi*hz*float64(n)/rate)
 			binary.LittleEndian.PutUint16(b[header+(i*length+n)*2:], uint16(int16(v)))
 		}
 	}
 	return b
 }
 
-var savedTone = tone(660, 880)
+// Rising means saved, falling means not saved.
+var savedTone = tone(784, 988, 1319)
+var addedTone = tone(988)
+var removedTone = tone(494)
 var failedTone = tone(330, 220)

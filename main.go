@@ -2,13 +2,13 @@ package main
 
 import (
 	_ "embed"
-	"encoding/json"
 	"fmt"
 	"github.com/getlantern/systray"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -81,7 +81,7 @@ func main() {
 	exe, err := os.Executable()
 	check(err)
 	if exe != installed {
-		if !ask("Install Replay150 and start automatically at every sign-in?\n\nIn each game press Ctrl+Alt+F9 once to remember its executable. On battery or AC, focused games are buffered in RAM. Defaults include all desktop sound, mic off and Alt+F10 to save. Updates keep existing settings.\n\nRadeon users should select Settings > Encoder > AMD Radeon (AMF) in the tray.", 36) {
+		if !ask("Install Replay150 and start automatically at every sign-in?\n\nIn each game press Ctrl+Alt+F9 once to remember its executable. On battery or AC, focused games are buffered in RAM. Defaults include all desktop sound, calls included, mic off and Alt+F10 to save. Updates keep existing settings.\n\nRadeon users should select Settings > Encoder > AMD Radeon (AMF) in the tray.", 36) {
 			return
 		}
 		check(os.MkdirAll(home, 0755))
@@ -221,9 +221,9 @@ func ready() {
 	systray.SetIcon(idle)
 	state := systray.AddMenuItem("Starting capture...", "")
 	state.Disable()
-	last := systray.AddMenuItem("No save requested", "")
+	last := systray.AddMenuItem("No clips saved this session", "")
 	last.Disable()
-	lastText := "No save requested"
+	lastText := "No clips saved this session"
 	setLast := func(text string) { lastText = text; last.SetTitle(text) }
 	var lastGame, lastProblem string
 	var started time.Time
@@ -266,7 +266,7 @@ func ready() {
 			var err error
 			profiles, err = profiles.change(profilePath, name, p, videoProfile{})
 			if err != nil {
-				go ask("Could not remove the saved profile. "+err.Error(), 48)
+				systray.Notify("Profile not removed", "Could not update profiles.json. Check the app folder.", false)
 			}
 		}
 		if plannedGame == name {
@@ -300,6 +300,46 @@ func ready() {
 	defer close(jobs)
 	var lastStamp time.Time
 	var events []string
+	// Shortcuts run over a fullscreen game, so report without taking focus.
+	tell := func(title, text string, wav []byte) {
+		signal(cfg, wav)
+		if r := []rune(text); len(r) > 220 {
+			text = string(r[:220]) + "…"
+		}
+		systray.Notify(title, text, cfg.SaveSound == 1)
+	}
+	addGame := func(path string) error {
+		if games[path] {
+			return nil
+		}
+		games[path] = true
+		if err := saveGames(games); err != nil {
+			delete(games, path)
+			return err
+		}
+		setLast("Added " + gameLabel(path))
+		return nil
+	}
+	removeGame := func(path string) error {
+		if !games[path] {
+			return nil
+		}
+		delete(games, path)
+		if err := saveGames(games); err != nil {
+			games[path] = true
+			return err
+		}
+		forgetProfile(path)
+		if recent != nil && recent.game == path {
+			recent = nil
+		}
+		if s != nil && s.game == path {
+			stop()
+			target = 0
+		}
+		setLast("Removed " + gameLabel(path))
+		return nil
+	}
 	logEvent := func(event string) {
 		if len(events) >= 40 {
 			events = events[1:]
@@ -319,8 +359,7 @@ func ready() {
 	}
 	queue := func(a *session, sample bool) {
 		if pending >= cap(jobs) {
-			systray.Notify("Replay queue full", "Three saves in progress. Try again shortly.", cfg.SaveSound == 1)
-			signal(cfg, failedTone)
+			tell("Replay queue full", "Three saves in progress. Try again shortly.", failedTone)
 			setLast("Save skipped | queue full")
 			return
 		}
@@ -381,10 +420,9 @@ func ready() {
 			save.SetTitle(fmt.Sprintf("Saving %d clips...", pending))
 		}
 		if res.err != nil {
-			setLast("Save failed")
+			setLast("Save failed. " + res.err.Error())
 			logEvent("save failed")
-			signal(cfg, failedTone)
-			go ask(res.err.Error(), 16)
+			tell("Replay not saved", res.err.Error(), failedTone)
 			return
 		}
 		logEvent(fmt.Sprintf("save completed in %d ms", res.elapsed.Milliseconds()))
@@ -594,24 +632,12 @@ func ready() {
 					problem = library.update(q.Name, func(c *clipInfo) { c.Title, c.Favorite = cleanTitle(q.Clip.Title), q.Clip.Favorite })
 				}
 			case "remove":
-				if games[q.Name] {
-					delete(games, q.Name)
-					data, _ := json.Marshal(games)
-					if problem = os.WriteFile(gamesFile+".tmp", data, 0600); problem == nil {
-						problem = os.Rename(gamesFile+".tmp", gamesFile)
-					}
-					if problem != nil {
-						games[q.Name] = true
-					} else {
-						forgetProfile(q.Name)
-						if recent != nil && recent.game == q.Name {
-							recent = nil
-						}
-						if s != nil && s.game == q.Name {
-							stop()
-							target = 0
-						}
-					}
+				problem = removeGame(q.Name)
+			case "add":
+				if info, err := os.Stat(q.Name); err != nil || !info.Mode().IsRegular() || !filepath.IsAbs(q.Name) || filepath.Ext(q.Name) != ".exe" || q.Name != strings.ToLower(q.Name) {
+					problem = fmt.Errorf("That app is no longer available. Pick it again.")
+				} else {
+					problem = addGame(q.Name)
 				}
 			case "trim":
 				if q.Base.Folder != cfg.Folder {
@@ -924,33 +950,28 @@ func ready() {
 			}
 		case path := <-selectGame:
 			if path == "" {
-				go ask("Cannot identify this window. Select the game itself.", 48)
+				tell("Game not added", "Windows did not identify this window. Focus the game itself and try again.", failedTone)
 				continue
 			}
+			title, text, wav := "Game added", gameLabel(path)+" will be recorded while it is focused.", addedTone
+			edit := addGame
 			if games[path] {
-				if recent != nil && recent.game == path {
-					recent = nil
-				}
-				if s != nil && s.game == path {
-					stop()
-					target = 0
-				}
-				delete(games, path)
-				forgetProfile(path)
-				go ask("Removed "+filepath.Base(path), 64)
-			} else {
-				games[path] = true
-				go ask("Remembered "+filepath.Base(path)+". Return to the game to start buffering.", 64)
+				title, text, wav = "Game removed", gameLabel(path)+" will no longer be recorded.", removedTone
+				edit = removeGame
 			}
-			data, _ := json.Marshal(games)
-			check(os.WriteFile(gamesFile, data, 0600))
+			if err := edit(path); err != nil {
+				title, text, wav = "Game list not saved", err.Error(), failedTone
+			}
+			tell(title, text, wav)
 		case <-forget.ClickedCh:
 			lastProblem = ""
 			for name := range profiles {
 				forgetProfile(name)
 			}
 			games = map[string]bool{}
-			check(os.WriteFile(gamesFile, []byte("{}"), 0600))
+			if err := saveGames(games); err != nil {
+				go ask("The game list could not be saved. "+err.Error(), 48)
+			}
 			stop()
 			recent = nil
 			target = 0
@@ -974,10 +995,8 @@ func ready() {
 				a = recent
 			}
 			if a == nil {
-				msg := "No replay available. " + previous
 				setLast("Save failed | " + previous)
-				signal(cfg, failedTone)
-				go ask(msg+"\n\nKeep the game focused for 15 seconds. For Valorant try Windowed Fullscreen. Check capture.log in the app folder if this continues.", 48)
+				tell("Nothing to save yet", "Keep the game focused for 15 seconds. "+previous, failedTone)
 				continue
 			}
 			queue(a, false)

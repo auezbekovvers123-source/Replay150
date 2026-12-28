@@ -8,6 +8,8 @@ Save the last 2 minutes and 30 seconds of gameplay as an MP4. Replay150 runs in 
 
 ## Studio in 0.2.10
 
+The first time Studio opens it lists running apps. Start your game, select it and choose **Add game**. The list hides browsers, chat apps and launchers. **Games → Add game** opens it again, and Ctrl+Alt+F9 inside a game still works. Shortcuts report through notifications and sounds and never open a window over the game.
+
 **Games** lets you select a remembered executable and override resolution, frame rate, bitrate, encoder or codec. Each Global field follows Recording. Use global settings removes the overrides for that game. Save a replay before changing its profile. Audio, storage and privacy stay global. Profiles live locally in profiles.json.
 
 **Clips** loads thumbnails for visible recordings on demand. Select a clip and choose Play or double-click it. Drag the seek bar or skip five seconds, adjust volume, mute or switch playback and microphone tracks on dual-track Replay150 clips. Changing tracks reopens the clip near the current position. Stop or leave Clips to release playback. Windows Media Foundation and installed codecs determine playback support. Use Open externally if preview fails.
@@ -20,7 +22,7 @@ Clips saved from this version show their game and length. Filter by game or favo
 
 Favorites are never removed by automatic cleanup and do not count toward its limit. Deleting one yourself still works.
 
-**Recording** opens with three quality presets and the common options. Encoder, codec, buffer limit and other video fields are under Advanced settings. **Save sound** is off by default. When on, a short tone confirms a saved or failed replay and the Windows notification becomes silent. With desktop audio recording, the tone can be heard in the next clip.
+**Recording** opens with three quality presets and the common options. Encoder, codec, buffer limit and other video fields are under Advanced settings. **Save sound** is on by default. Rising notes mean the replay was saved, falling notes mean it was not. Single notes confirm adding or removing a game with the shortcut. The Windows notification is silent while the sound is on. With desktop audio recording, the tone can be heard in the next clip.
 
 While a game records, the check that decodes a one-second sample now backs off from every 25 seconds to every 100 seconds when footage is healthy. A sharp drop in segment size triggers an earlier check. These checks run at idle CPU priority. The effect on frame times has not been measured.
 

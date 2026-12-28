@@ -9,7 +9,7 @@ import (
 
 type settings struct {
 	BatterySaver                                                                                         bool
-	SaveSound                                                                                            int // Opt-in tone after a save attempt.
+	SaveSound                                                                                            int // Tone after a save attempt.
 	StorageGB                                                                                            int
 	Adaptive                                                                                             int // 0 keeps the selected frame rate.
 	BufferMB                                                                                             int
@@ -18,7 +18,7 @@ type settings struct {
 	Folder                                                                                               string
 }
 
-var defaults = settings{Height: 720, FPS: 30, Mbps: 4, Seconds: 150, AudioKbps: 128, Notice: 1, SaveKey: 10, GameKey: 9}
+var defaults = settings{Height: 720, FPS: 30, Mbps: 4, Seconds: 150, AudioKbps: 128, Notice: 1, SaveSound: 1, SaveKey: 10, GameKey: 9}
 var choices = [][]int{{540, 720, 900, 1080, 1440, 0}, {24, 30, 45, 60}, {2, 4, 6, 8, 12, 16, 20}, {15, 30, 60, 90, 120, 150, 180, 300}, {0, 96, 128, 192, 256}, {0, 1}, {0, 1, 2, 3}}
 
 func (c *settings) fields() []*int {

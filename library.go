@@ -160,3 +160,17 @@ func gameLabel(path string) string {
 	}
 	return strings.Join(words, " ")
 }
+
+// Apps that are never a sensible one-click choice. The shortcut still allows them.
+var notGames = map[string]bool{}
+
+func init() {
+	for _, n := range strings.Fields("explorer replay150 replay150-benchmark applicationframehost textinputhost systemsettings taskmgr searchhost shellexperiencehost startmenuexperiencehost lockapp cmd powershell pwsh windowsterminal conhost notepad code devenv chrome msedge firefox opera opera_gx brave vivaldi discord telegram whatsapp slack teams ms-teams zoom skype spotify obs64 steam steamwebhelper epicgameslauncher battle.net riotclientux riotclientservices eadesktop upc galaxyclient leagueclientux nvcontainer radeonsoftware") {
+		notGames[n+".exe"] = true
+	}
+}
+
+func pickable(path string) bool {
+	name := path[strings.LastIndexAny(path, `\/`)+1:]
+	return strings.HasSuffix(name, ".exe") && !notGames[name]
+}

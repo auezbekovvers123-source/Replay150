@@ -68,7 +68,11 @@ func (d *desk) drawCombo(w, dc uintptr) {
 	one := int32(d.px(1))
 	fillArea(dc, rect{r.left + one, r.top + one, r.right - one, r.bottom - one}, fieldColor)
 	text := rect{r.left + int32(d.px(8)), r.top, r.right - int32(d.px(26)), r.bottom}
-	d.write(dc, text, getText(w), textColor, d.normal, 0x8824)
+	color := uintptr(textColor)
+	if win("IsWindowEnabled", w) == 0 {
+		color = 0x6d645c
+	}
+	d.write(dc, text, getText(w), color, d.normal, 0x8824)
 	// A stepped chevron avoids depending on an icon font.
 	x, y := r.right-int32(d.px(15)), (r.top+r.bottom)/2-int32(d.px(2))
 	for i := int32(0); i < int32(d.px(5)); i++ {

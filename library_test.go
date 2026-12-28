@@ -120,3 +120,27 @@ func TestTone(t *testing.T) {
 		t.Fatal(string(out), err)
 	}
 }
+func TestPickable(t *testing.T) {
+	for path, want := range map[string]bool{
+		`c:\riot\valorant-win64-shipping.exe`: true,
+		`c:\apps\chrome.exe`:                  false,
+		`c:\apps\discord.exe`:                 false,
+		`c:\windows\explorer.exe`:             false,
+		"":                                    false,
+	} {
+		if pickable(path) != want {
+			t.Fatal(path)
+		}
+	}
+}
+func TestSaveSoundUpgrade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	for body, want := range map[string]int{`{"FPS":60}`: 1, `{"FPS":60,"SaveSound":0}`: 0} {
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if c := loadSettings(path); c.SaveSound != want || c.FPS != 60 {
+			t.Fatal(body, c.SaveSound)
+		}
+	}
+}
