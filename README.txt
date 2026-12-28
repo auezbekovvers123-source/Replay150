@@ -1,4 +1,4 @@
-Replay150 Studio 0.2.10 Preview | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
+Replay150 Studio 0.2.11 Preview | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
 
 Quit any previous Replay150 from its tray icon before updating.
 Run Replay150-Setup.exe and confirm installation once. Free Alt+F10 if
@@ -7,11 +7,11 @@ This beta is unsigned.
 The installer writes to %LOCALAPPDATA%\Replay150 and registers Replay150
 under your Windows account's Run key.
 
-Studio 0.2.10
+Studio 0.2.11
 Open Games to customize video settings per remembered executable.
 Global fields follow Recording. Save first before changing an active profile.
 In Clips, select a replay and choose Play. Use the audio button for dual-track
-clips. If Windows cannot decode the clip, choose Open externally.
+clips. If Windows cannot decode the clip, choose More, then Other player.
 Favorites are kept by automatic cleanup. Delete uses the Recycle Bin.
 Save sound in Recording plays a tone after each save. It starts on.
 
@@ -56,23 +56,14 @@ pauses capture and keeps the previous game buffer for up to 30 seconds.
 Overview shows saved history, recorder CPU and memory, and recent saves.
 Recording sets capture quality, sound, keyboard shortcuts and clip location.
 Apply commits changes and Reload discards unapplied edits.
-Clips opens a replay in the default Windows player. Enter start and end
-times in seconds to save a trimmed copy. Games lists registered paths.
+Clips plays a replay. Trim sets start and end points and saves a copy. Games lists registered paths.
 Use the in-game shortcut to add a game or remove it from Games.
 Updates manages automatic checks and start at sign-in.
 Playback and microphone audio use Windows timestamps and a shared 150 ms
 reserve. A disconnected input retries every two seconds. Its track stays
 silent during reconnection while other tracks continue.
 
-Optional browser view
-Right-click the tray icon and select Browser view. This starts a local
-server that expires after a few minutes without requests. Avoid sharing
-its URL. Reopen Browser view if the address expires.
-Capture groups video settings with a replay length slider. Use Audio for
-recording sources, Controls for hotkeys, Storage for the save folder and
-Clips for playback and trimming. Discard reverts unsaved changes.
-The embedded Geist font is licensed under the SIL OFL (Geist-License.txt).
-
+Quality presets
 The Performance, Balanced and Quality buttons change resolution,
 frame rate and bitrate. Apply settings to save. Alt + F1 through F12 (except F4)
 saves and Ctrl + Alt + F1 through F12 (except F4) registers a game, with one key
@@ -92,7 +83,7 @@ These Windows audio features are experimental. Test before relying on them.
 
 H.264 is the default. Optional HEVC needs compatible hardware and playback
 software. Clips lists Replay150 MP4s in the selected folder. Trim creates
-a copy at nearby keyframes. Browser codec support varies. Use VLC if needed.
+a copy at nearby keyframes. Codec support varies. Use VLC if needed.
 Optional update checks contact GitHub once when enabled, on startup and
 daily. Beta builds include beta releases. Choose Check for updates from
 the tray to download and verify Setup. Save your replay before confirming

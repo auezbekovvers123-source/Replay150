@@ -1,5 +1,5 @@
 Unicode true
-Name "Replay150 Studio 0.2.10 Preview"
+Name "Replay150 Studio 0.2.11 Preview"
 OutFile "Replay150-Setup.exe"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Replay150"
@@ -56,7 +56,7 @@ Section
   File "README.txt"
   File "FFmpeg.txt"
   File "FFmpeg-License.txt"
-  File "Geist-License.txt"
+  Delete "$INSTDIR\Geist-License.txt" ; Shipped with the former browser view.
   File "Convert to MP4.cmd"
   ClearErrors
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -64,7 +64,7 @@ Section
   StrCmp $upgrading "yes" +2
   WriteRegStr HKCU "${START}" "Replay150" '"$INSTDIR\Replay150.exe"'
   WriteRegStr HKCU "${APP}" "DisplayName" "Replay150 Studio"
-  WriteRegStr HKCU "${APP}" "DisplayVersion" "0.2.10"
+  WriteRegStr HKCU "${APP}" "DisplayVersion" "0.2.11"
   WriteRegStr HKCU "${APP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   StrCmp $upgrading "yes" 0 +3
   Exec '"$INSTDIR\Replay150.exe"'

@@ -54,6 +54,9 @@ type desk struct {
 	nav                                          int // Highlighted page. The game picker has no button of its own.
 	running                                      []string
 	canCancel                                    bool
+	clipMain, clipEmpty, clipTrim, clipMore      bool // Visible Clips sections, derived in layoutClips.
+	clipTrack                                    bool
+	clipPanel                                    int // 0, 159 for trim or 165 for more.
 	tab                                          int
 	controls                                     map[int]uintptr
 	config                                       settings
@@ -152,6 +155,20 @@ func (d *desk) call(q panelRequest) panelState {
 	}
 	return r
 }
+
+// reveal applies the current page and section flags to one page's controls.
+func (d *desk) reveal(tab int) {
+	focus := win("GetFocus")
+	for _, w := range d.tabs[tab] {
+		mode := uintptr(0)
+		if open := d.optional[w]; tab == d.tab && (open == nil || *open) {
+			mode = 5
+		} else if w == focus {
+			win("SetFocus", d.controls[10+d.nav])
+		}
+		win("ShowWindow", w, mode)
+	}
+}
 func (d *desk) show(n int) {
 	if d.tab == 2 && n != 2 {
 		d.gallery.abort()
@@ -167,14 +184,8 @@ func (d *desk) show(n int) {
 	}
 	d.canCancel = d.nav == 3
 	d.tab = n
-	for i, set := range d.tabs {
-		for _, w := range set {
-			mode := uintptr(0)
-			if open := d.optional[w]; i == n && (open == nil || *open) {
-				mode = 5
-			}
-			win("ShowWindow", w, mode)
-		}
+	for i := range d.tabs {
+		d.reveal(i)
 		if i < 6 {
 			win("InvalidateRect", d.controls[10+i], 0, 1)
 		}
@@ -415,16 +426,18 @@ func (d *desk) library() {
 		d.selectClip()
 	}
 	d.showDetails()
+	d.clipMain = total > 0
+	d.clipEmpty = total == 0
+	d.layoutClips()
+	d.text(167, "No clips yet")
+	d.text(168, fmt.Sprintf("Press Alt + F%d while playing. Your saved replays appear here.", d.current.Config.SaveKey))
 	if err != nil {
-		d.text(60, "Cannot read the folder. Check Recording settings.")
-		return
+		d.text(167, "Clips folder unavailable")
+		d.text(168, "Check the folder in Recording, or reconnect the drive.")
 	}
-	if len(d.listings) == 0 && total > 0 {
-		d.text(60, fmt.Sprintf("No matches in %d clips", total))
-	} else if len(d.listings) == 0 {
-		d.text(60, fmt.Sprintf("No clips yet. Press Alt + F%d in a registered game.", d.current.Config.SaveKey))
-	} else {
-		d.text(60, fmt.Sprintf("%d of %d clips    /    Newest first", len(d.listings), total))
+	d.text(60, fmt.Sprintf("%d clips", total))
+	if len(d.listings) != total {
+		d.text(60, fmt.Sprintf("%d of %d clips", len(d.listings), total))
 	}
 }
 func (d *desk) gameList() {
@@ -689,7 +702,17 @@ func (d *desk) action(id, code int) {
 		} else if d.dialog("Switch to a remembered game within 90 seconds and stay there for 10 seconds. Replay150 saves a test MP4 using your current recording and audio settings. The replay buffer stays intact.", 0x124) {
 			d.sync(panelRequest{Action: "test"})
 		}
-	case 42, 64:
+	case 159, 165:
+		if d.clipPanel == id {
+			id = 0
+		}
+		d.clipPanel = id
+		d.layoutClips()
+		d.text(68, "")
+		if id == 159 {
+			d.text(68, trimHint)
+		}
+	case 42, 64, 166:
 		d.open(d.current.Folder)
 	case 151, 152:
 		d.markTrim(id)
@@ -697,7 +720,7 @@ func (d *desk) action(id, code int) {
 		d.editClip(id == 157)
 	case 158:
 		d.deleteClip()
-	case 62, 141, 142, 145, 146, 149:
+	case 62, 141, 142, 145, 146:
 		d.playAction(id)
 	case 148:
 		path, err := panelClip(d.listDir, d.selected(61, d.listings))
@@ -706,8 +729,6 @@ func (d *desk) action(id, code int) {
 			return
 		}
 		d.open(path)
-	case 63:
-		d.library()
 	case 67:
 		name := d.selected(61, d.listings)
 		start, a := strconv.ParseFloat(strings.TrimSpace(getText(d.controls[65])), 64)
@@ -833,7 +854,7 @@ func (d *desk) draw(item *drawItem) {
 		bg = mint
 		fg = paper
 	}
-	if item.itemState&1 != 0 {
+	if item.itemState&1 != 0 || id == d.clipPanel && id != 0 {
 		bg = 0x635344
 		fg = textColor
 	}

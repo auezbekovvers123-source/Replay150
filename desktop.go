@@ -77,7 +77,7 @@ func panelClip(dir, name string) (string, error) {
 	}
 	path := filepath.Join(dir, name)
 	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
-		return "", fmt.Errorf("Clip unavailable. Refresh the list.")
+		return "", fmt.Errorf("This clip was moved or deleted. Open Clips again to update the list.")
 	}
 	return path, nil
 }

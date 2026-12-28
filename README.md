@@ -1,30 +1,40 @@
-# Replay150 Studio 0.2.10 Preview
+# Replay150 Studio 0.2.11 Preview
 
-This branch is under development. Version 0.2.4 follows the older 2.x previews. When a 0.2.10 installer is published, install it manually once over 2.x. The older updater cannot discover a lower version number.
+Save the last 2 minutes and 30 seconds of gameplay as an MP4.
 
-**[Previous 2.3 beta 1 installer · Windows 11 x64](https://raw.githubusercontent.com/auezbekovvers123-source/Replay150/1afb7f9c73daefd48c6f973a474010899214f9ec/Replay150-Setup.exe)** · [Report a bug](https://github.com/auezbekovvers123-source/Replay150/issues/new?template=bug_report.yml) · [Known issues](https://github.com/auezbekovvers123-source/Replay150/issues)
+**[Download from Releases](https://github.com/auezbekovvers123-source/Replay150/releases)** · [Report a bug](https://github.com/auezbekovvers123-source/Replay150/issues/new?template=bug_report.yml) · [Known issues](https://github.com/auezbekovvers123-source/Replay150/issues)
 
-Save the last 2 minutes and 30 seconds of gameplay as an MP4. Replay150 runs in the tray and keeps its rolling buffer in memory. Requires NVIDIA NVENC or AMD Radeon AMF. Recording uses GPU resources and may affect frame rates or battery life.
+1. Run Setup. Studio opens and lists your running apps.
+2. Start your game, select it and choose **Add game**.
+3. Play, then press **Alt+F10**. Rising notes mean the clip was saved.
 
-## Studio in 0.2.10
+Already on 0.2.x? Choose **Check for updates** in the tray. From an older 2.x build, run Setup once by hand because the version numbers restarted.
+
+Windows 11 x64 with NVIDIA NVENC or AMD Radeon AMF. The replay buffer stays in memory. Recording uses GPU resources and may affect frame rates or battery life. Setup is unsigned, so Windows may show a warning. Desktop audio, including calls, is recorded by default. The microphone is off.
+
+## Studio in 0.2.11
 
 The first time Studio opens it lists running apps. Start your game, select it and choose **Add game**. The list hides browsers, chat apps and launchers. **Games → Add game** opens it again, and Ctrl+Alt+F9 inside a game still works. Shortcuts report through notifications and sounds and never open a window over the game.
 
 **Games** lets you select a remembered executable and override resolution, frame rate, bitrate, encoder or codec. Each Global field follows Recording. Use global settings removes the overrides for that game. Save a replay before changing its profile. Audio, storage and privacy stay global. Profiles live locally in profiles.json.
 
-**Clips** loads thumbnails for visible recordings on demand. Select a clip and choose Play or double-click it. Drag the seek bar or skip five seconds, adjust volume, mute or switch playback and microphone tracks on dual-track Replay150 clips. Changing tracks reopens the clip near the current position. Stop or leave Clips to release playback. Windows Media Foundation and installed codecs determine playback support. Use Open externally if preview fails.
+**Clips** loads thumbnails for visible recordings on demand. Select a clip and choose Play or double-click it. Drag the seek bar or skip five seconds, adjust volume, mute or switch playback and microphone tracks on dual-track Replay150 clips. Changing tracks reopens the clip near the current position. Select another clip or leave Clips to release playback. Windows Media Foundation and installed codecs determine playback support. If a clip cannot play, choose **More → Other player**.
 
 The preview cache holds up to twelve 352 × 198 BGRA images in Studio memory. Closing Studio leaves the tray recorder running. No playback component runs in the capture loop.
 
 The window follows the Windows display scale set at sign-in. A recording that cannot be decoded shows No preview. If automatic cleanup cannot delete an old clip because it is open, the clip stays managed and is removed after a later save.
 
-Clips saved from this version show their game and length. Filter by game or favorites, add a title without changing the file name, and move clips to the Recycle Bin. **Set start** and **Set end** copy the current playback time into the trim fields. Titles, games and favorites live locally in clips.json. If that file is damaged, automatic cleanup deletes nothing until it is moved away.
+Clips saved from this version show their game and length. Filter by game or favorites. **More** lets you add a title without changing the file name, open another player or move a clip to the Recycle Bin. The list updates after each save and whenever you open Clips.
+
+**Trim** opens the cutting tools, where **Set start** and **Set end** copy the current playback time into the trim fields. Titles, games and favorites live locally in clips.json. If that file is damaged, automatic cleanup deletes nothing until it is moved away.
 
 Favorites are never removed by automatic cleanup and do not count toward its limit. Deleting one yourself still works.
 
 **Recording** opens with three quality presets and the common options. Encoder, codec, buffer limit and other video fields are under Advanced settings. **Save sound** is on by default. Rising notes mean the replay was saved, falling notes mean it was not. Single notes confirm adding or removing a game with the shortcut. The Windows notification is silent while the sound is on. With desktop audio recording, the tone can be heard in the next clip.
 
 While a game records, the check that decodes a one-second sample now backs off from every 25 seconds to every 100 seconds when footage is healthy. A sharp drop in segment size triggers an earlier check. These checks run at idle CPU priority. The effect on frame times has not been measured.
+
+The browser view was removed in 0.2.11. Studio covers everything it did.
 
 ## Reliability tools in 0.2.9
 
@@ -64,7 +74,7 @@ On hybrid systems Auto prefers direct GPU capture when AMD needs CPU conversion 
 
 ## Preview changes in 0.2.4
 
-- Left-click the tray icon or launch Replay150 from Start to open the native Windows dashboard. Right-click for quick controls and the optional browser view.
+- Left-click the tray icon or launch Replay150 from Start to open the native Windows dashboard. Right-click for quick controls.
 - Check buffer history, recorder CPU and memory use, adjust recording settings, manage games and check for updates. Open clips in your default player or save trimmed copies.
 - Closing Studio exits the window process. The tray recorder stays active and follows the foreground game rule. Switching away from a game pauses capture and retains history for up to 30 seconds.
 - Timestamped playback and microphone buffers allow 150 ms for late packets. Missing inputs retry independently and output silence until available. The recorder retries failed video capture while the game stays focused, with delays capped at 20 seconds.

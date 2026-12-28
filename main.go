@@ -228,7 +228,6 @@ func ready() {
 	var lastGame, lastProblem string
 	var started time.Time
 	native := systray.AddMenuItem("Open Replay150 Studio", "")
-	openStudio := systray.AddMenuItem("Browser view", "")
 	save := systray.AddMenuItem("Save replay     Alt+F10", "")
 	folder := systray.AddMenuItem("Open clips", "")
 	pause := systray.AddMenuItem("Pause and clear buffer", "")
@@ -250,8 +249,6 @@ func ready() {
 	index := 0
 	var retry time.Time
 	var attempts int
-	var panel string
-	var opened time.Time
 	auto := cmd("reg", "query", key, "/v", "Replay150").Run() == nil
 	toggle := systray.AddMenuItemCheckbox("Start at sign-in", "", auto)
 	logs := systray.AddMenuItem("Open app folder and log", "")
@@ -520,7 +517,6 @@ func ready() {
 			}
 			if idleStatus != previous {
 				idleStatus = previous
-				studioStatus.Store(previous)
 				state.SetTitle(previous)
 				systray.SetTooltip("Replay150 | " + previous)
 			}
@@ -641,7 +637,7 @@ func ready() {
 				}
 			case "trim":
 				if q.Base.Folder != cfg.Folder {
-					problem = fmt.Errorf("Folder changed. Refresh the gallery.")
+					problem = fmt.Errorf("The clips folder changed. Open Clips again.")
 				} else {
 					go func(q panelRequest, dir string) {
 						var result panelState
@@ -693,19 +689,6 @@ func ready() {
 				result.CapturePID = s.c.Process.Pid
 			}
 			q.reply <- result
-		case <-openStudio.ClickedCh:
-			if panel == "" || time.Since(opened) > 2*time.Minute {
-				url, err := studio()
-				if err != nil {
-					go ask(err.Error(), 16)
-					continue
-				}
-				panel = url
-				opened = time.Now()
-			}
-			exec.Command(join(os.Getenv("SystemRoot"), "explorer.exe"), panel).Start()
-		case q := <-apply:
-			q.reply <- q.commit(cfg, setConfig)
 		case change := <-changes:
 			next := cfg
 			change(&next)
@@ -942,7 +925,6 @@ func ready() {
 				}
 				active = ok
 			}
-			studioStatus.Store(label)
 			if label != previous {
 				state.SetTitle(label)
 				systray.SetTooltip("Replay150 | " + label)

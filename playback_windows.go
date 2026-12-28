@@ -133,13 +133,17 @@ func (p *playback) sound() {
 	com(p.player, mfSetMute, mute)
 }
 func mediaLabel(t int64) string { s := t / 10000000; return fmt.Sprintf("%d:%02d", s/60, s%60) }
+
 // Player controls work only while a clip is open.
 func (d *desk) playerState() {
 	p := &d.playback
 	open := p.player != 0 && p.opening.IsZero()
 	d.enable(open, 141, 142, 150, 151, 152)
-	d.enable(p.player != 0, 149)
-	d.enable(open && p.dual, 146)
+	d.enable(open, 146)
+	if track := d.clipMain && open && p.dual; track != d.clipTrack {
+		d.clipTrack = track
+		d.reveal(2)
+	}
 }
 func (d *desk) stopPlayback() {
 	d.playback.close()
@@ -152,7 +156,7 @@ func (d *desk) stopPlayback() {
 }
 func (d *desk) playbackFailed() {
 	d.stopPlayback()
-	d.text(68, "Preview unavailable. Try Open externally with a compatible player or install the required Windows codec.")
+	d.text(68, "This clip cannot play here. Choose More, then Other player, or install the Windows codec it needs.")
 }
 func (d *desk) pollPlayback() {
 	p := &d.playback
@@ -174,6 +178,9 @@ func (d *desk) pollPlayback() {
 			return
 		}
 		p.opening = time.Time{}
+		if getText(d.controls[66]) == "" {
+			d.text(66, fmt.Sprintf("%.1f", float64(p.duration)/1e7))
+		}
 		p.sound()
 		if p.resume > 0 {
 			p.seek(p.resume)
@@ -195,17 +202,12 @@ func (d *desk) pollPlayback() {
 	if !p.dragging {
 		d.showPosition(p.position)
 	}
-	if p.dual {
-		if p.mic {
-			d.text(146, "Mic")
-		} else {
-			d.text(146, "Playback")
-		}
+	if p.mic {
+		d.text(146, "Hearing: mic")
 	} else {
-		d.text(146, "One track")
+		d.text(146, "Hearing: game")
 	}
 }
-
 // The seek bar counts tenths of a second.
 func (d *desk) showPosition(t int64) {
 	send(d.controls[150], 0x408, 1, uintptr(d.playback.duration/1000000))
@@ -232,10 +234,6 @@ func (d *desk) scrub(code int) {
 }
 func (d *desk) playAction(id int) {
 	p := &d.playback
-	if id == 149 {
-		d.stopPlayback()
-		return
-	}
 	if id == 62 && p.player == 0 || id == 146 && p.dual {
 		path, err := panelClip(d.listDir, d.selected(61, d.listings))
 		if err != nil {
@@ -250,7 +248,7 @@ func (d *desk) playAction(id int) {
 		}
 		p.name = d.selected(61, d.listings)
 		d.playerState()
-		d.text(68, "Use the audio button to switch between recorded tracks.")
+		d.text(68, "")
 		return
 	}
 	if id == 145 {

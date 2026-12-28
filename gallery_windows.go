@@ -22,42 +22,64 @@ type gallery struct {
 
 func (d *desk) galleryControls() {
 	d.playback.volume = 80
-	d.label(2, 60, "", 218, 80, 620, 26, 0)
-	d.add(2, 154, "COMBOBOX", "", 0x210003, 638, 28, 200, 290, d.normal)
-	// Fixed-height owner drawn rows retain standard keyboard navigation.
-	d.add(2, 61, "LISTBOX", "", 0xa10151, 218, 110, 256, 296, 0)
-	send(d.controls[61], 0x1a0, 0, uintptr(d.px(58)))
-	d.edit(2, 155, "", 218, 414, 168)
-	send(d.controls[155], 0xc5, 80, 0)
-	d.button(2, 156, "Rename", 392, 410, 82)
-	d.button(2, 157, "Favorite", 218, 453, 125)
-	d.button(2, 158, "Delete", 349, 453, 125)
-	d.button(2, 63, "Refresh", 218, 496, 125)
-	d.button(2, 64, "Folder", 349, 496, 125)
+	d.section(2, &d.clipEmpty, func() {
+		d.label(2, 167, "", 218, 110, 620, 28, d.bold)
+		d.label(2, 168, "", 218, 144, 620, 50, 0)
+		d.button(2, 166, "Open folder", 218, 206, 186)
+	})
+	d.section(2, &d.clipMain, func() {
+		d.label(2, 60, "", 218, 80, 256, 26, 0)
+		d.add(2, 154, "COMBOBOX", "", 0x210003, 638, 28, 200, 290, d.normal)
+		// Fixed-height owner drawn rows retain standard keyboard navigation.
+		d.add(2, 61, "LISTBOX", "", 0xa10151, 218, 110, 256, 412, 0)
+		send(d.controls[61], 0x1a0, 0, uintptr(d.px(58)))
+		d.add(2, 140, "STATIC", "", 0xd, 486, 110, 352, 198, 0)
+		d.add(2, 150, "msctls_trackbar32", "", 0x10010, 482, 314, 268, 28, 0)
+		send(d.controls[150], 0x417, 0, 50)  // Arrow keys move 5 s.
+		send(d.controls[150], 0x415, 0, 100) // Page keys move 10 s.
+		d.label(2, 147, "", 756, 318, 84, 24, 0)
+		d.button(2, 62, "Play", 486, 346, 72)
+		d.button(2, 141, "−5 s", 562, 346, 50)
+		d.button(2, 142, "+5 s", 616, 346, 50)
+		d.button(2, 145, "Mute", 670, 346, 74)
+		d.add(2, 153, "msctls_trackbar32", "", 0x10010, 748, 351, 92, 28, 0)
+		send(d.controls[153], 0x417, 0, 10)
+		send(d.controls[153], 0x415, 0, 20)
+		send(d.controls[153], 0x405, 1, 80)
+		d.button(2, 157, "Favorite", 486, 395, 112)
+		d.button(2, 159, "Trim", 606, 395, 112)
+		d.button(2, 165, "More", 726, 395, 112)
+		d.label(2, 68, "", 218, 536, 620, 42, 0)
+	})
+	// Only clips with a separate microphone track need this choice.
+	d.section(2, &d.clipTrack, func() { d.button(2, 146, "Audio", 678, 72, 160) })
+	d.section(2, &d.clipTrim, func() {
+		d.button(2, 151, "Set start", 486, 444, 100)
+		d.edit(2, 65, "0", 592, 448, 66)
+		d.button(2, 152, "Set end", 666, 444, 100)
+		d.edit(2, 66, "", 772, 448, 66)
+		d.button(2, 67, "Save trimmed copy", 486, 487, 352)
+	})
+	d.section(2, &d.clipMore, func() {
+		d.edit(2, 155, "", 486, 448, 262)
+		send(d.controls[155], 0xc5, 80, 0)
+		d.button(2, 156, "Rename", 754, 444, 84)
+		d.button(2, 148, "Other player", 486, 487, 136)
+		d.button(2, 64, "Open folder", 628, 487, 118)
+		d.button(2, 158, "Delete", 752, 487, 86)
+	})
+}
 
-	d.add(2, 140, "STATIC", "", 0xd, 486, 110, 352, 198, 0)
-	d.add(2, 150, "msctls_trackbar32", "", 0x10010, 482, 314, 268, 28, 0)
-	send(d.controls[150], 0x417, 0, 50)  // Arrow keys move 5 s.
-	send(d.controls[150], 0x415, 0, 100) // Page keys move 10 s.
-	win("EnableWindow", d.controls[150], 0)
-	d.label(2, 147, "", 756, 318, 84, 24, 0)
-	d.button(2, 62, "Play", 486, 346, 72)
-	d.button(2, 141, "−5 s", 562, 346, 50)
-	d.button(2, 142, "+5 s", 616, 346, 50)
-	d.button(2, 145, "Mute", 670, 346, 74)
-	d.add(2, 153, "msctls_trackbar32", "", 0x10010, 748, 351, 92, 28, 0)
-	send(d.controls[153], 0x417, 0, 10)
-	send(d.controls[153], 0x415, 0, 20)
-	send(d.controls[153], 0x405, 1, 80)
-	d.button(2, 146, "Audio", 486, 389, 132)
-	d.button(2, 149, "Stop", 624, 389, 66)
-	d.button(2, 148, "Open externally", 696, 389, 142)
-	d.button(2, 151, "Set start", 486, 445, 100)
-	d.edit(2, 65, "0", 592, 449, 66)
-	d.button(2, 152, "Set end", 666, 445, 100)
-	d.edit(2, 66, "", 772, 449, 66)
-	d.button(2, 67, "Save trimmed copy", 486, 488, 352)
-	d.label(2, 68, "", 218, 538, 620, 42, 0)
+const trimHint = "Play the clip, then choose Set start and Set end. Cuts land close to those points."
+
+// Trim and More share one space, so at most one is open.
+func (d *desk) layoutClips() {
+	d.clipTrim = d.clipMain && d.clipPanel == 159
+	d.clipMore = d.clipMain && d.clipPanel == 165
+	d.clipTrack = d.clipMain && d.playback.player != 0 && d.playback.opening.IsZero() && d.playback.dual
+	d.reveal(2)
+	win("InvalidateRect", d.controls[159], 0, 1)
+	win("InvalidateRect", d.controls[165], 0, 1)
 }
 
 // Rebuild the filter from games present in this folder, keeping the choice.
@@ -94,7 +116,7 @@ func (d *desk) showDetails() {
 	if info.Favorite {
 		d.text(157, "Unfavorite")
 	}
-	d.enable(name != "", 155, 156, 157, 158, 62, 65, 66, 67, 148)
+	d.enable(name != "", 155, 156, 157, 158, 159, 62, 65, 66, 67, 148)
 	d.playerState()
 }
 func (d *desk) editClip(toggle bool) {
@@ -192,7 +214,10 @@ func (d *desk) selectClip() {
 	d.gallery.abort()
 	d.text(65, "0")
 	d.text(66, "")
-	d.text(68, "Select a replay to preview. Trims snap to nearby keyframes.")
+	d.text(68, "")
+	if d.clipPanel == 159 {
+		d.text(68, trimHint)
+	}
 	d.showDetails()
 	d.nextThumbnail()
 }
@@ -220,7 +245,7 @@ func (d *desk) nextThumbnail() {
 	}
 	w := d.controls[61]
 	top := int(send(w, 0x18e, 0, 0))
-	indices := [7]int{int(send(w, 0x188, 0, 0)), top, top + 1, top + 2, top + 3, top + 4, top + 5}
+	indices := [9]int{int(send(w, 0x188, 0, 0)), top, top + 1, top + 2, top + 3, top + 4, top + 5, top + 6, top + 7}
 	for _, i := range indices {
 		if i < 0 || i >= len(d.listings) {
 			continue
