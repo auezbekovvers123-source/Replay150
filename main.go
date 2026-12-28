@@ -109,6 +109,21 @@ func windowSize(hwnd uintptr) (size [2]int32) {
 	return
 }
 
+// capturedHeight is in real pixels. GetWindowRect can report scaled ones.
+func capturedHeight(hwnd uintptr) int {
+	var r [4]int32
+	p := syscall.NewLazyDLL("dwmapi.dll").NewProc("DwmGetWindowAttribute")
+	if p.Find() == nil {
+		if hr, _, _ := p.Call(hwnd, 9, uintptr(unsafe.Pointer(&r)), 16); int32(hr) >= 0 && r[3]-r[1] >= 240 {
+			return int(r[3]-r[1]) / 2 * 2
+		}
+	}
+	if h := int(windowSize(hwnd)[1]); h >= 240 {
+		return h / 2 * 2
+	}
+	return 1080
+}
+
 var powerStatus = kernel.NewProc("GetSystemPowerStatus")
 var monitorWindow = user.NewProc("MonitorFromWindow")
 
@@ -163,6 +178,9 @@ func begin(hwnd uintptr, cfg settings, game string, history *ring) *session {
 	s.encoder = cfg.Encoder
 	if cfg.Height == 0 {
 		s.dimensions = windowSize(hwnd)
+		if cfg.Shape != 0 {
+			cfg.Height = capturedHeight(hwnd)
+		}
 	}
 	s.health = make(chan string, 1)
 	s.nextScan = time.Now().Add(25 * time.Second)

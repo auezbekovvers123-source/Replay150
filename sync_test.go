@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -74,5 +75,28 @@ func TestLateVideoStaysInSync(t *testing.T) {
 		if flash < 0 || gap < -70*time.Millisecond || gap > 100*time.Millisecond {
 			t.Fatal("audio and video are out of sync")
 		}
+	}
+}
+
+func TestStretchedPicture(t *testing.T) {
+	c := defaults
+	for _, x := range []struct {
+		height, shape int
+		want          string
+	}{
+		{720, 0, ":width=1280:height=720:resize_mode=scale_aspect:"},
+		{1080, 1, ":width=1920:height=1080:resize_mode=scale:"},
+		{1080, 2, ":width=1728:height=1080:resize_mode=scale:"},
+		{720, 2, ":width=1152:height=720:resize_mode=scale:"},
+		{0, 0, ":width=-2:height=-2:"},
+	} {
+		c.Height, c.Shape = x.height, x.shape
+		if a := strings.Join(c.args(1, time.Now()), " "); !strings.Contains(a, x.want) {
+			t.Fatal(x, a)
+		}
+	}
+	c.Shape = 3
+	if c.valid() {
+		t.Fatal("unknown shape accepted")
 	}
 }

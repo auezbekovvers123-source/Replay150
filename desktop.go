@@ -100,7 +100,7 @@ func (q panelRequest) trim(dir string) error {
 }
 
 func nativeFields(c *settings) []*int {
-	return append(c.fields(), &c.Codec, &c.Source, &c.Mic, &c.BufferMB, &c.Notice, &c.SaveKey, &c.GameKey, &c.Adaptive, &c.SaveSound)
+	return append(c.fields(), &c.Codec, &c.Source, &c.Mic, &c.BufferMB, &c.Notice, &c.SaveKey, &c.GameKey, &c.Adaptive, &c.SaveSound, &c.Shape)
 }
 func nativeChoices(i int) []int {
 	if i < len(choices) {
@@ -111,7 +111,7 @@ func nativeChoices(i int) []int {
 		return []int{0, 1}
 	case 10:
 		return []int{0, 128, 256, 512, 1024}
-	case 11:
+	case 11, 16:
 		return []int{0, 1, 2}
 	case 12, 13:
 		return []int{1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12}
@@ -139,6 +139,8 @@ func nativeOption(i, v int) string {
 		return []string{"Off (fixed FPS)", "On (adaptive FPS)"}[v]
 	case 15:
 		return []string{"Off", "On"}[v]
+	case 16:
+		return []string{"Original", "Stretch to 16:9", "Stretch to 16:10"}[v]
 	case 13:
 		return fmt.Sprintf("Ctrl + Alt + F%d", v)
 	}

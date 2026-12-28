@@ -13,7 +13,7 @@ import (
 func TestPanelFields(t *testing.T) {
 	c := defaults
 	fields := nativeFields(&c)
-	if len(fields) != 16 {
+	if len(fields) != 17 {
 		t.Fatal(len(fields))
 	}
 	for i, p := range fields {

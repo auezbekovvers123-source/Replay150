@@ -297,7 +297,7 @@ func (d *desk) build() {
 	d.button(5, 93, "Export diagnostics", 218, 505, 252)
 }
 func (d *desk) fields() {
-	names := []string{"Resolution", "Frame rate", "Bitrate", "Replay length", "Audio bitrate", "Mouse cursor", "Encoder", "Codec", "Audio source", "Microphone", "Buffer limit", "Save notification", "Save shortcut", "Game shortcut", "Adaptive recording", "Save sound"}
+	names := []string{"Resolution", "Frame rate", "Bitrate", "Replay length", "Audio bitrate", "Mouse cursor", "Encoder", "Codec", "Audio source", "Microphone", "Buffer limit", "Save notification", "Save shortcut", "Game shortcut", "Adaptive recording", "Save sound", "Picture shape"}
 	field := func(i, slot, top int) {
 		x, y := 218+slot%3*212, top+slot/3*69
 		d.caption(1, 0, names[i], x, y, 202, 22)
@@ -313,7 +313,7 @@ func (d *desk) fields() {
 			d.button(1, 160+i, p.name, 218+i*212, 100, 200)
 		}
 		d.caption(1, 164, "", 218, 145, 620, 24)
-		for slot, i := range []int{3, 4, 8, 9, 11, 15, 12, 13} {
+		for slot, i := range []int{3, 4, 8, 9, 11, 15, 12, 13, 16} {
 			field(i, slot, 184)
 		}
 	})
@@ -641,7 +641,7 @@ func (d *desk) action(id, code int) {
 	if d.loading || d.busy {
 		return
 	}
-	if (id >= 100 && id < 116 && code == 1) || (id == 120 && code == 0x300) {
+	if (id >= 100 && id < 100+len(nativeFields(&settings{})) && code == 1) || (id == 120 && code == 0x300) {
 		d.dirty = true
 		if id < 103 {
 			d.showPreset()

@@ -11,6 +11,7 @@ import (
 type settings struct {
 	BatterySaver                                                                                         bool
 	SaveSound                                                                                            int // Tone after a save attempt.
+	Shape int // 0 keeps the captured shape. Others stretch to fill it.
 	StorageGB                                                                                            int
 	Adaptive                                                                                             int // 0 keeps the selected frame rate.
 	BufferMB                                                                                             int
@@ -34,7 +35,7 @@ func (c settings) valid() bool {
 	if c.BufferMB != 0 && c.BufferMB != 128 && c.BufferMB != 256 && c.BufferMB != 512 && c.BufferMB != 1024 {
 		return false
 	}
-	if c.SaveSound < 0 || c.SaveSound > 1 || c.Adaptive < 0 || c.Adaptive > 1 || c.Codec < 0 || c.Codec > 1 || c.Source < 0 || c.Source > 1 || c.Mic < 0 || c.Mic > 1 || c.Notice < 0 || c.Notice > 2 || c.SaveKey == 4 || c.SaveKey < 1 || c.SaveKey > 12 || c.GameKey < 1 || c.GameKey > 12 {
+	if c.Shape < 0 || c.Shape > 2 || c.SaveSound < 0 || c.SaveSound > 1 || c.Adaptive < 0 || c.Adaptive > 1 || c.Codec < 0 || c.Codec > 1 || c.Source < 0 || c.Source > 1 || c.Mic < 0 || c.Mic > 1 || c.Notice < 0 || c.Notice > 2 || c.SaveKey == 4 || c.SaveKey < 1 || c.SaveKey > 12 || c.GameKey < 1 || c.GameKey > 12 {
 		return false
 	}
 	for i, v := range c.fields() {
@@ -105,6 +106,12 @@ func (c settings) args(hwnd uintptr, origin time.Time) []string {
 	size := ":width=-2:height=-2" // Keep native size, rounding odd edges down for YUV 4:2:0.
 	if c.Height != 0 {
 		size = fmt.Sprintf(":width=%d:height=%d:resize_mode=scale_aspect", c.Height*16/9, c.Height)
+	}
+	if c.Shape != 0 && c.Height != 0 {
+		// Players stretch 4:3 and similar modes on screen, but Windows captures
+		// the picture before that. Do the same stretch here, on the GPU.
+		wide := []int{0, 160, 144}[c.Shape] * c.Height / 90 / 2 * 2
+		size = fmt.Sprintf(":width=%d:height=%d:resize_mode=scale", wide, c.Height)
 	}
 	timing := fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d", c.FPS)
 	if c.AudioKbps > 0 {

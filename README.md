@@ -1,4 +1,4 @@
-# Replay150 Studio 0.2.13 Preview
+# Replay150 Studio 0.2.14 Preview
 
 Save the last 2 minutes and 30 seconds of gameplay as an MP4.
 
@@ -12,7 +12,7 @@ Already on 0.2.x? Choose **Check for updates** in the tray. From an older 2.x bu
 
 Windows 11 x64 with NVIDIA NVENC or AMD Radeon AMF. The replay buffer stays in memory. Recording uses GPU resources and may affect frame rates or battery life. Setup is unsigned, so Windows may show a warning. Desktop audio, including calls, is recorded by default. The microphone is off.
 
-## Studio in 0.2.13
+## Studio in 0.2.14
 
 The first time Studio opens it lists running apps. Start your game, select it and choose **Add game**. The list hides browsers, chat apps and launchers. **Games → Add game** opens it again, and Ctrl+Alt+F9 inside a game still works. Shortcuts report through notifications and sounds and never open a window over the game.
 
@@ -33,6 +33,8 @@ Favorites are never removed by automatic cleanup and do not count toward its lim
 **Recording** opens with three quality presets and the common options. Encoder, codec, buffer limit and other video fields are under Advanced settings. **Save sound** is on by default. Rising notes mean the replay was saved, falling notes mean it was not. Single notes confirm adding or removing a game with the shortcut. The Windows notification is silent while the sound is on. With desktop audio recording, the tone can be heard in the next clip.
 
 While a game records, the check that decodes a one-second sample now backs off from every 25 seconds to every 100 seconds when footage is healthy. A sharp drop in segment size triggers an earlier check. These checks run at idle CPU priority. The effect on frame times has not been measured.
+
+**Playing on a stretched resolution?** Windows captures the picture before your display stretches it. Set **Recording → Picture shape** to **Stretch to 16:9** (or 16:10 for a 16:10 screen) and saved replays match what you see. It applies to every game. Leave it on Original for games in a normal window.
 
 The browser view was removed in 0.2.11. Studio covers everything it did.
 
