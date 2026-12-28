@@ -12,15 +12,18 @@ import (
 )
 
 type panelRequest struct {
-	Action, Name string
-	Base, Next   settings
-	Start, End   float64
-	reply        chan panelState
+	ProfileBase, ProfileNext videoProfile
+	Action, Name             string
+	Base, Next               settings
+	Start, End               float64
+	reply                    chan panelState
 }
 type panelState struct {
-	EffectiveFPS int
-	Levels string
-	Testing bool
+	Profiles                                   profileMap
+	Effective                                  settings
+	EffectiveFPS                               int
+	Levels                                     string
+	Testing                                    bool
 	Config                                     settings
 	Status, Last, Game, Error, Folder, Encoder string
 	Games                                      []string

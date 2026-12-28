@@ -1,0 +1,247 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+// MFPlay is loaded only in the Studio process, on the UI's COM apartment.
+// Vtable slots include IUnknown. The Windows x64 PROPVARIANT uses an 8-byte header.
+const (
+	mfPlay          = 3
+	mfPause         = 4
+	mfSetPosition   = 7
+	mfGetPosition   = 8
+	mfDuration      = 9
+	mfState         = 13
+	mfCreateItem    = 14
+	mfSetItem       = 16
+	mfSetVolume     = 20
+	mfSetMute       = 24
+	mfUpdate        = 32
+	mfShutdown      = 38
+	itemHasVideo    = 10
+	itemStreamCount = 14
+	itemSelect      = 16
+)
+
+type mediaTime struct {
+	kind  uint64
+	ticks int64
+	extra uint64
+}
+
+var timeFormat syscall.GUID // MFP_POSITIONTYPE_100NS = GUID_NULL
+var createPlayer = syscall.NewLazyDLL(filepath.Join(os.Getenv("SystemRoot"), "System32", "mfplay.dll")).NewProc("MFPCreateMediaPlayer")
+
+type playback struct {
+	player                     uintptr
+	opening                    time.Time
+	position, duration, resume int64
+	volume                     int
+	muted, mic, dual, playing  bool
+}
+
+func (p *playback) close() {
+	if p.player != 0 {
+		com(p.player, mfShutdown)
+		com(p.player, 2)
+	}
+	*p = playback{volume: p.volume, muted: p.muted}
+}
+func (p *playback) open(hwnd uintptr, path string, mic bool, resume int64) (ok bool) {
+	p.close()
+	if createPlayer.Find() != nil {
+		return false
+	}
+	var player uintptr
+	hr, _, _ := createPlayer.Call(0, 0, 0, 0, hwnd, uintptr(unsafe.Pointer(&player)))
+	if int32(hr) < 0 || player == 0 {
+		return false
+	}
+	p.player = player
+	defer func() {
+		if !ok {
+			p.close()
+		}
+	}()
+	var item uintptr
+	if int32(com(player, mfCreateItem, uintptr(unsafe.Pointer(wide(path))), 1, 0, uintptr(unsafe.Pointer(&item)))) < 0 || item == 0 {
+		return false
+	}
+	defer com(item, 2)
+	var count, video, selected uint32
+	if int32(com(item, itemHasVideo, uintptr(unsafe.Pointer(&video)), uintptr(unsafe.Pointer(&selected)))) < 0 || video == 0 || selected == 0 {
+		return false
+	}
+	// Replay150 muxes video first, followed by playback and optional mic.
+	p.dual = int32(com(item, itemStreamCount, uintptr(unsafe.Pointer(&count)))) >= 0 && count == 3
+	if mic && !p.dual {
+		return false
+	}
+	if p.dual {
+		track := uintptr(1)
+		if mic {
+			track = 2
+		}
+		if int32(com(item, itemSelect, 3-track, 0)) < 0 || int32(com(item, itemSelect, track, 1)) < 0 {
+			return false
+		}
+		if int32(com(item, itemHasVideo, uintptr(unsafe.Pointer(&video)), uintptr(unsafe.Pointer(&selected)))) < 0 || selected == 0 {
+			return false
+		}
+	}
+	if int32(com(player, mfSetItem, item)) < 0 {
+		return false
+	}
+	p.mic, p.resume, p.opening = mic, resume, time.Now()
+	return true
+}
+func (p *playback) clock(method int) int64 {
+	var v mediaTime
+	if int32(com(p.player, method, uintptr(unsafe.Pointer(&timeFormat)), uintptr(unsafe.Pointer(&v)))) < 0 || (v.kind&0xffff != 20 && v.kind&0xffff != 21) {
+		return 0
+	}
+	return v.ticks
+}
+func (p *playback) seek(t int64) {
+	if t < 0 {
+		t = 0
+	}
+	if t > p.duration {
+		t = p.duration
+	}
+	v := mediaTime{kind: 20, ticks: t}
+	com(p.player, mfSetPosition, uintptr(unsafe.Pointer(&timeFormat)), uintptr(unsafe.Pointer(&v)))
+}
+func (p *playback) sound() {
+	com(p.player, mfSetVolume, uintptr(math.Float32bits(float32(p.volume)/100)))
+	var mute uintptr
+	if p.muted {
+		mute = 1
+	}
+	com(p.player, mfSetMute, mute)
+}
+func mediaLabel(t int64) string { s := t / 10000000; return fmt.Sprintf("%d:%02d", s/60, s%60) }
+func (d *desk) stopPlayback() {
+	d.playback.close()
+	d.text(62, "Play")
+	d.text(146, "Audio")
+	d.text(147, "")
+	win("InvalidateRect", d.controls[140], 0, 1)
+}
+func (d *desk) playbackFailed() {
+	d.stopPlayback()
+	d.text(68, "Preview unavailable. Try Open externally with a compatible player or install the required Windows codec.")
+}
+func (d *desk) pollPlayback() {
+	p := &d.playback
+	if p.player == 0 {
+		return
+	}
+	var state uint32
+	if int32(com(p.player, mfState, uintptr(unsafe.Pointer(&state)))) < 0 {
+		d.playbackFailed()
+		return
+	}
+	if !p.opening.IsZero() {
+		if time.Since(p.opening) > 8*time.Second {
+			d.playbackFailed()
+			return
+		}
+		p.duration = p.clock(mfDuration)
+		if state == 0 || p.duration <= 0 {
+			return
+		}
+		p.opening = time.Time{}
+		p.sound()
+		if p.resume > 0 {
+			p.seek(p.resume)
+		}
+		if int32(com(p.player, mfPlay)) < 0 {
+			d.playbackFailed()
+			return
+		}
+		return
+	}
+	p.playing = state == 2
+	if p.playing {
+		d.text(62, "Pause")
+	} else {
+		d.text(62, "Play")
+	}
+	p.position = p.clock(mfGetPosition)
+	d.text(147, mediaLabel(p.position)+" / "+mediaLabel(p.duration))
+	if p.dual {
+		if p.mic {
+			d.text(146, "Mic")
+		} else {
+			d.text(146, "Playback")
+		}
+	} else {
+		d.text(146, "Single / silent")
+	}
+}
+func (d *desk) playAction(id int) {
+	p := &d.playback
+	if id == 149 {
+		d.stopPlayback()
+		return
+	}
+	if id == 62 && p.player == 0 || id == 146 && p.dual {
+		path, err := panelClip(d.listDir, d.selected(61, d.listings))
+		if err != nil {
+			d.dialog(err.Error(), 48)
+			return
+		}
+		d.gallery.abort()
+		d.text(68, "Opening clip…")
+		if !p.open(d.controls[140], path, id == 146 && !p.mic, p.position) {
+			d.playbackFailed()
+			return
+		}
+		d.text(68, "Use the audio button to switch between recorded tracks.")
+		return
+	}
+	if p.player == 0 || !p.opening.IsZero() {
+		return
+	}
+	switch id {
+	case 62:
+		if p.playing {
+			com(p.player, mfPause)
+		} else {
+			if p.position >= p.duration-1000000 {
+				p.seek(0)
+			}
+			com(p.player, mfPlay)
+		}
+	case 141:
+		p.seek(p.position - 50000000)
+	case 142:
+		p.seek(p.position + 50000000)
+	case 143, 144, 145:
+		if id == 143 && p.volume > 0 {
+			p.volume -= 10
+		}
+		if id == 144 && p.volume < 100 {
+			p.volume += 10
+		}
+		if id == 145 {
+			p.muted = !p.muted
+		}
+		p.sound()
+		if p.muted {
+			d.text(145, "Unmute")
+		} else {
+			d.text(145, fmt.Sprintf("Mute %d%%", p.volume))
+		}
+	case 146:
+		d.text(68, "This clip has no separate microphone track.")
+	}
+}

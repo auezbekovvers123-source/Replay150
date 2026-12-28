@@ -1,10 +1,18 @@
-# Replay150 Studio 0.2.9 Preview
+# Replay150 Studio 0.2.10 Preview
 
-This branch is under development. Version 0.2.4 follows the older 2.x previews. When a 0.2.9 installer is published, install it manually once over 2.x. The older updater cannot discover a lower version number.
+This branch is under development. Version 0.2.4 follows the older 2.x previews. When a 0.2.10 installer is published, install it manually once over 2.x. The older updater cannot discover a lower version number.
 
 **[Previous 2.3 beta 1 installer · Windows 11 x64](https://raw.githubusercontent.com/auezbekovvers123-source/Replay150/1afb7f9c73daefd48c6f973a474010899214f9ec/Replay150-Setup.exe)** · [Report a bug](https://github.com/auezbekovvers123-source/Replay150/issues/new?template=bug_report.yml) · [Known issues](https://github.com/auezbekovvers123-source/Replay150/issues)
 
 Save the last 2 minutes and 30 seconds of gameplay as an MP4. Replay150 runs in the tray and keeps its rolling buffer in memory. Requires NVIDIA NVENC or AMD Radeon AMF. Recording uses GPU resources and may affect frame rates or battery life.
+
+## Studio in 0.2.10
+
+**Games** lets you select a remembered executable and override resolution, frame rate, bitrate, encoder or codec. Each Global field follows Recording. Use global settings removes the overrides for that game. Save a replay before changing its profile. Audio, storage and privacy stay global. Profiles live locally in profiles.json.
+
+**Clips** loads thumbnails for visible recordings on demand. Select a clip and choose Play or double-click it. Skip five seconds, adjust volume, mute or switch playback and microphone tracks on dual-track Replay150 clips. Changing tracks reopens the clip near the current position. Stop or leave Clips to release playback. Windows Media Foundation and installed codecs determine playback support. Use Open externally if preview fails.
+
+The preview cache holds up to twelve 352 × 198 BGRA images in Studio memory. Closing Studio leaves the tray recorder running. No playback component runs in the capture loop.
 
 ## Reliability tools in 0.2.9
 

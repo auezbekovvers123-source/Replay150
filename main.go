@@ -255,6 +255,21 @@ func ready() {
 	logs := systray.AddMenuItem("Open app folder and log", "")
 
 	games := loadGames()
+	profilePath := join(home, "profiles.json")
+	profiles := readProfiles(profilePath, games)
+	var plannedGame string
+	forgetProfile := func(name string) {
+		if p, ok := profiles[name]; ok {
+			var err error
+			profiles, err = profiles.change(profilePath, name, p, videoProfile{})
+			if err != nil {
+				go ask("Could not remove the saved profile. "+err.Error(), 48)
+			}
+		}
+		if plannedGame == name {
+			plannedGame = ""
+		}
+	}
 	forget := systray.AddMenuItem("Forget all games", "")
 	quit := systray.AddMenuItem("Quit Replay150", "")
 	var s *session
@@ -401,6 +416,7 @@ func ready() {
 		cancelTest("Test cancelled after recording settings changed")
 		recent = nil
 		stop()
+		plannedGame = ""
 		encoders = encoderPlan(cfg)
 		index = 0
 		target = 0
@@ -536,6 +552,28 @@ func ready() {
 				togglePause()
 			case "startup":
 				problem = changeStartup()
+			case "profile":
+				if !games[q.Name] || q.Base != cfg {
+					problem = fmt.Errorf("Game or settings changed. Reload Games.")
+					break
+				}
+				before := profiles.effective(q.Name, cfg)
+				profiles, problem = profiles.change(profilePath, q.Name, q.ProfileBase, q.ProfileNext)
+				if problem == nil && profiles.effective(q.Name, cfg) != before {
+					if recent != nil && recent.game == q.Name {
+						recent = nil
+					}
+					if s != nil && s.game == q.Name {
+						cancelTest("Test cancelled after profile change")
+						stop()
+						target = 0
+					}
+					if plannedGame == q.Name {
+						plannedGame = ""
+						failed = 0
+						attempts = 0
+					}
+				}
 			case "remove":
 				if games[q.Name] {
 					delete(games, q.Name)
@@ -546,6 +584,7 @@ func ready() {
 					if problem != nil {
 						games[q.Name] = true
 					} else {
+						forgetProfile(q.Name)
 						if recent != nil && recent.game == q.Name {
 							recent = nil
 						}
@@ -570,6 +609,8 @@ func ready() {
 				}
 			}
 			result := panelState{Config: cfg, Status: previous, Last: lastText, Game: lastGame, Encoder: captureName(encoders[index]), Pending: pending, Startup: auto, Paused: paused, Folder: clipFolder(cfg), PID: os.Getpid()}
+			result.Profiles = profiles
+			result.Effective = cfg
 			result.Testing = test != nil
 			result.Levels = "Audio off"
 			if cfg.AudioKbps > 0 {
@@ -589,6 +630,7 @@ func ready() {
 			}
 			if a != nil {
 				result.Seconds, result.Bytes, _, _ = a.stats()
+				result.Effective = profiles.effective(a.game, cfg)
 				result.Encoder = captureName(a.encoder)
 				result.EffectiveFPS = a.fps
 				if cfg.AudioKbps > 0 {
@@ -651,14 +693,20 @@ func ready() {
 			if h != 0 && cfg.BatterySaver {
 				unplugged = battery(unplugged)
 			}
-			effective := cfg
-			effective.FPS = batteryFPS(cfg.FPS, cfg.BatterySaver, unplugged)
+			selected := profiles.effective(game, cfg)
+			if game != "" && game != plannedGame {
+				encoders = encoderPlan(selected)
+				index = 0
+				plannedGame = game
+			}
+			effective := selected
+			effective.FPS = batteryFPS(selected.FPS, cfg.BatterySaver, unplugged)
 			restart := s != nil && h != 0 && (resumed || s.ceiling != effective.FPS || displayFor(h) != s.display)
 			if restart {
 				logEvent("capture restarted after timing, display or power change")
 				cancelTest("Test cancelled after capture change")
 			}
-			if restart || h != target || (s != nil && (game != s.game || cfg.Height == 0 && windowSize(h) != s.dimensions)) {
+			if restart || h != target || (s != nil && (game != s.game || selected.Height == 0 && windowSize(h) != s.dimensions)) {
 				attempts = 0
 				if s != nil {
 					if s.buffered() > 0 && (recent == nil || s.verified) {
@@ -683,7 +731,7 @@ func ready() {
 			if h != 0 && s == nil && failed != h {
 				started = time.Now()
 				var history *ring
-				if recent != nil && recent.game == game && recent.encoder == encoders[index] && (cfg.Height != 0 || recent.dimensions == windowSize(h)) {
+				if recent != nil && recent.game == game && recent.encoder == encoders[index] && (selected.Height != 0 || recent.dimensions == windowSize(h)) {
 					history = recent.ring
 				}
 				// Keep a previous same-game save option while a replacement encoder starts.
@@ -769,9 +817,9 @@ func ready() {
 						}
 						recent = nil
 						lastProblem = ""
-						label = fmt.Sprintf("Game + audio | %s %d FPS", optionName(0, cfg.Height), s.fps)
+						label = fmt.Sprintf("Game + audio | %s %d FPS", optionName(0, selected.Height), s.fps)
 						if cfg.AudioKbps == 0 {
-							label = fmt.Sprintf("Game only | %s %d FPS", optionName(0, cfg.Height), s.fps)
+							label = fmt.Sprintf("Game only | %s %d FPS", optionName(0, selected.Height), s.fps)
 						}
 						label += " | " + captureName(encoders[index])
 						prior := s.warning
@@ -801,7 +849,7 @@ func ready() {
 					label += fmt.Sprintf(" | Adaptive %d/%d FPS", s.fps, effective.FPS)
 				}
 			}
-			if ok && effective.FPS != cfg.FPS {
+			if ok && effective.FPS != selected.FPS {
 				label += " | Battery saver"
 			}
 			if failed != 0 {
@@ -866,6 +914,7 @@ func ready() {
 					target = 0
 				}
 				delete(games, path)
+				forgetProfile(path)
 				go ask("Removed "+filepath.Base(path), 64)
 			} else {
 				games[path] = true
@@ -875,6 +924,9 @@ func ready() {
 			check(os.WriteFile(gamesFile, data, 0600))
 		case <-forget.ClickedCh:
 			lastProblem = ""
+			for name := range profiles {
+				forgetProfile(name)
+			}
 			games = map[string]bool{}
 			check(os.WriteFile(gamesFile, []byte("{}"), 0600))
 			stop()

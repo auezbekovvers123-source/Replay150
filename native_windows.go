@@ -42,6 +42,11 @@ type drawItem struct {
 	data                               uintptr
 }
 type desk struct {
+	gallery       gallery
+	playback      playback
+	profileBase   videoProfile
+	profileGlobal settings
+
 	w, instance, bg, normal, bold, heading, hero uintptr
 	tabs                                         [6][]uintptr
 	tab                                          int
@@ -115,6 +120,11 @@ func (d *desk) call(q panelRequest) panelState {
 	return r
 }
 func (d *desk) show(n int) {
+	if d.tab == 2 && n != 2 {
+		d.gallery.abort()
+		d.stopPlayback()
+		win("KillTimer", d.w, 2)
+	}
 	d.tab = n
 	for i, set := range d.tabs {
 		for _, w := range set {
@@ -127,6 +137,7 @@ func (d *desk) show(n int) {
 		win("InvalidateRect", d.controls[10+i], 0, 1)
 	}
 	if n == 2 {
+		win("SetTimer", d.w, 2, 240, 0)
 		d.library()
 	}
 	if n == 3 {
@@ -145,10 +156,12 @@ func (d *desk) build() {
 		d.button(-1, 10+i, title, 20, 100+i*48, 160)
 		d.label(i, 0, title, 216, 26, 405, 44, d.heading)
 	}
+	d.label(-1, 3, "", 24, 426, 160, 69, d.bold)
 	d.label(-1, 2, "STUDIO    "+currentVersion, 22, 528, 176, 40, d.normal)
 	d.label(0, 30, "", 218, 86, 636, 48, d.bold)
-	d.label(0, 31, "", 216, 138, 625, 64, d.hero)
-	d.add(0, 32, "STATIC", "", 0xd, 218, 212, 620, 9, 0)
+	d.label(0, 31, "", 216, 132, 352, 64, d.hero)
+	d.label(0, 38, "", 580, 148, 260, 45, d.bold)
+	d.add(0, 32, "STATIC", "", 0xd, 218, 205, 620, 19, 0)
 	d.label(0, 33, "", 218, 241, 625, 60, 0)
 	d.label(0, 34, "", 218, 302, 625, 30, d.bold)
 	d.label(0, 37, "", 218, 343, 625, 30, 0)
@@ -160,23 +173,8 @@ func (d *desk) build() {
 	d.label(0, 36, "", 218, 524, 630, 45, 0)
 	d.button(1, 124, "How adaptive works", 630, 24, 208)
 	d.fields()
-	d.label(2, 60, "", 218, 82, 630, 42, 0)
-	d.add(2, 61, "LISTBOX", "", 0xa10101, 218, 131, 620, 198, 0)
-	d.button(2, 62, "Play", 218, 337, 150)
-	d.button(2, 63, "Refresh", 382, 337, 150)
-	d.button(2, 64, "Open folder", 546, 337, 170)
-	d.label(2, 0, "Start (seconds)", 218, 401, 170, 24, 0)
-	d.label(2, 0, "End (seconds)", 404, 401, 170, 24, 0)
-	d.edit(2, 65, "0", 218, 431, 162)
-	d.edit(2, 66, "", 404, 431, 162)
-	d.button(2, 67, "Save trimmed copy", 586, 426, 252)
-	d.label(2, 68, "Trims snap to nearby keyframes. The original stays unchanged.", 218, 492, 620, 64, 0)
-	d.label(3, 70, "", 218, 86, 620, 78, 0)
-	d.add(3, 71, "LISTBOX", "", 0xb10101, 218, 174, 620, 257, 0)
-	send(d.controls[71], 0x194, 2000, 0)
-	d.button(3, 72, "Remove game", 218, 452, 190)
-	d.button(3, 73, "Refresh", 424, 452, 150)
-	d.label(3, 0, "Removing a game clears its buffered history. Saved clips stay on disk.", 218, 511, 620, 44, 0)
+	d.galleryControls()
+	d.profileControls()
 	d.label(4, 0, "Replay150 Studio  "+currentVersion, 218, 98, 620, 40, d.heading)
 	d.label(4, 0, "Check GitHub for newer releases. You choose whether to download and restart. Automatic checks only notify you.", 218, 164, 615, 72, 0)
 	d.button(4, 80, "Check for updates", 218, 248, 220)
@@ -278,7 +276,10 @@ func (d *desk) list(id int, names []string) {
 	}
 }
 func (d *desk) library() {
+	oldName := d.selected(61, d.listings)
+	oldDir := d.listDir
 	d.listDir = d.current.Folder
+	d.gallery.keys = make(map[string]thumbnailKey)
 	files, err := os.ReadDir(d.listDir)
 	d.listings = nil
 	for i := len(files) - 1; i >= 0; i-- {
@@ -288,16 +289,34 @@ func (d *desk) library() {
 		}
 	}
 	d.list(61, d.listings)
+	kept := false
+	if oldDir == d.listDir && oldName != "" {
+		for i, n := range d.listings {
+			if n == oldName {
+				send(d.controls[61], 0x186, uintptr(i), 0)
+				kept = true
+				break
+			}
+		}
+	}
+	if !kept {
+		d.selectClip()
+	}
 	if err != nil {
 		d.text(60, "Cannot read the folder. Check Recording settings.")
 		return
 	}
-	d.text(60, fmt.Sprintf("%d clips    ·    %s", len(d.listings), d.listDir))
+	if len(d.listings) == 0 {
+		d.text(60, fmt.Sprintf("No clips yet. Press Alt + F%d in a registered game.", d.current.Config.SaveKey))
+	} else {
+		d.text(60, fmt.Sprintf("%d saved    /    Newest first", len(d.listings)))
+	}
 }
 func (d *desk) gameList() {
 	d.games = d.current.Games
 	sort.Strings(d.games)
 	d.list(71, d.games)
+	d.loadProfile()
 }
 func (d *desk) selected(id int, items []string) string {
 	i := int(send(d.controls[id], 0x188, 0, 0))
@@ -348,14 +367,23 @@ func (d *desk) usage() string {
 func (d *desk) refresh() {
 	s := d.current
 	c := s.Config
+	d.text(3, fmt.Sprintf("SAVE REPLAY\r\nAlt + F%d", c.SaveKey))
 	switch d.tab {
 	case 0:
+		c = s.Effective
 		label := s.Status
 		if label == "" {
 			label = "Starting recorder..."
 		}
 		d.text(30, label)
 		d.text(31, fmt.Sprintf("%d:%02d   /   %d:%02d", s.Seconds/60, s.Seconds%60, c.Seconds/60, c.Seconds%60))
+		game := "Waiting for game"
+		if s.Paused {
+			game = "Capture paused"
+		} else if s.Game != "" && s.Seconds > 0 {
+			game = s.Game
+		}
+		d.text(38, game)
 		win("InvalidateRect", d.controls[32], 0, 1)
 		fps := c.FPS
 		if s.EffectiveFPS > 0 {
@@ -382,7 +410,7 @@ func (d *desk) refresh() {
 			d.text(123, "Settings changed elsewhere. Reload before applying.")
 		}
 	case 3:
-		d.text(70, fmt.Sprintf("Focus a game and press Ctrl + Alt + F%d to remember it. Press the shortcut again to remove it.\r\n%d remembered games", c.GameKey, len(s.Games)))
+		d.text(70, fmt.Sprintf("%d remembered   ·   Press Ctrl + Alt + F%d in a game to add or remove it.", len(s.Games), c.GameKey))
 	case 5:
 		if c.BatterySaver {
 			d.text(90, "Turn off battery saver")
@@ -413,6 +441,7 @@ func (d *desk) sync(q panelRequest) {
 	}
 	prev := d.current
 	r := d.call(q)
+	sort.Strings(r.Games)
 	d.current = r
 	if r.Error != "" {
 		d.dialog(r.Error, 48)
@@ -435,6 +464,18 @@ func (d *desk) action(id, code int) {
 	if (id >= 100 && id < 115 && code == 1) || (id == 120 && code == 0x300) {
 		d.dirty = true
 		d.text(123, "Unsaved changes. Apply to update the recorder.")
+		return
+	}
+	if id == 71 && code == 1 {
+		d.loadProfile()
+		return
+	}
+	if id >= 130 && id < 135 && code == 1 {
+		d.text(77, "Unsaved profile. Save before selecting another game.")
+		return
+	}
+	if id == 61 && code == 1 {
+		d.selectClip()
 		return
 	}
 	if id == 61 && code == 2 {
@@ -463,7 +504,9 @@ func (d *desk) action(id, code int) {
 		}
 	case 42, 64:
 		d.open(d.current.Folder)
-	case 62:
+	case 62, 141, 142, 143, 144, 145, 146, 149:
+		d.playAction(id)
+	case 148:
 		path, err := panelClip(d.listDir, d.selected(61, d.listings))
 		if err != nil {
 			d.dialog(err.Error(), 48)
@@ -485,6 +528,8 @@ func (d *desk) action(id, code int) {
 		d.text(68, "Saving trimmed copy...")
 		win("EnableWindow", d.controls[67], 0)
 		go func() { d.trimDone <- d.call(q) }()
+	case 75, 76:
+		d.saveProfile(id == 76)
 	case 72:
 		path := d.selected(71, d.games)
 		if path != "" && d.dialog("Remove "+filepath.Base(path)+" and clear its buffered replay?", 0x124) {
@@ -547,8 +592,24 @@ func (d *desk) draw(item *drawItem) {
 	id := int(item.id)
 	r := item.bounds
 	dc := item.dc
+	if id == 61 || id == 140 {
+		d.drawClip(item)
+		return
+	}
 	if id == 32 {
-		fillArea(dc, r, 0x453c34)
+		width := r.right - r.left
+		bar := r
+		bar.top += 10
+		fillArea(dc, bar, 0x453c34)
+		for i := int32(0); i <= 40; i++ {
+			x := r.left + (width-1)*i/40
+			top := r.top + 6
+			if i%5 == 0 {
+				top = r.top
+			}
+			fillArea(dc, rect{x, top, x + 1, r.top + 9}, mutedColor)
+		}
+		r = bar
 		if d.current.Config.Seconds > 0 {
 			r.right = r.right * int32(d.current.Seconds) / int32(d.current.Config.Seconds)
 			fillArea(dc, r, mint)
@@ -560,7 +621,7 @@ func (d *desk) draw(item *drawItem) {
 		bg = paper
 		fg = mutedColor
 	}
-	if id == d.tab+10 || id == 40 || id == 121 || id == 67 {
+	if id == d.tab+10 || id == 40 || id == 121 || id == 62 || id == 75 {
 		bg = mint
 		fg = paper
 	}
@@ -582,13 +643,18 @@ func (d *desk) draw(item *drawItem) {
 func studioProc(w, msg, a, b uintptr) uintptr {
 	d := windowUI
 	switch msg {
+	case 0x2c:
+		if a == 61 && b != 0 {
+			*(*uint32)(unsafe.Pointer(b + 16)) = 58
+			return 1
+		}
 	case 0x138:
 		paint("SetBkColor", a, paper)
 		paint("SetTextColor", a, textColor)
 		if b == d.controls[2] || b == d.controls[36] {
 			paint("SetTextColor", a, mutedColor)
 		}
-		if b == d.controls[31] || b == d.controls[1] {
+		if b == d.controls[31] || b == d.controls[1] || b == d.controls[3] {
 			paint("SetTextColor", a, mint)
 		}
 		return d.bg
@@ -605,6 +671,13 @@ func studioProc(w, msg, a, b uintptr) uintptr {
 		d.action(int(a&0xffff), int(a>>16))
 		return 0
 	case 0x113:
+		if a == 2 {
+			if d.tab == 2 {
+				d.nextThumbnail()
+				d.pollPlayback()
+			}
+			return 0
+		}
 		if d.busy {
 			select {
 			case r := <-d.trimDone:
@@ -626,6 +699,8 @@ func studioProc(w, msg, a, b uintptr) uintptr {
 		if d.dirty && !d.dialog("Discard unapplied changes and close Studio?", 0x124) {
 			return 0
 		}
+		d.gallery.abort()
+		d.stopPlayback()
 		win("DestroyWindow", w)
 		return 0
 	case 2:
@@ -641,7 +716,12 @@ func nativeStudio() {
 			ask(fmt.Sprint(e), 16)
 		}
 	}()
+	ole := syscall.NewLazyDLL("ole32.dll")
+	if hr, _, _ := ole.NewProc("CoInitializeEx").Call(0, 2); int32(hr) >= 0 {
+		defer ole.NewProc("CoUninitialize").Call()
+	}
 	d := &desk{in: json.NewDecoder(os.Stdin), out: json.NewEncoder(os.Stdout), trimDone: make(chan panelState, 1)}
+	defer d.playback.close()
 	windowUI = d
 	d.current = d.call(panelRequest{})
 	d.instance, _, _ = kernel.NewProc("GetModuleHandleW").Call(0)

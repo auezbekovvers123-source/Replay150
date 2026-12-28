@@ -1,5 +1,5 @@
 Unicode true
-Name "Replay150 Studio 0.2.9 Preview"
+Name "Replay150 Studio 0.2.10 Preview"
 OutFile "Replay150-Setup.exe"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Replay150"
@@ -64,7 +64,7 @@ Section
   StrCmp $upgrading "yes" +2
   WriteRegStr HKCU "${START}" "Replay150" '"$INSTDIR\Replay150.exe"'
   WriteRegStr HKCU "${APP}" "DisplayName" "Replay150 Studio"
-  WriteRegStr HKCU "${APP}" "DisplayVersion" "0.2.9"
+  WriteRegStr HKCU "${APP}" "DisplayVersion" "0.2.10"
   WriteRegStr HKCU "${APP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   Exec '"$INSTDIR\Replay150.exe"'
   IfErrors 0 +2
