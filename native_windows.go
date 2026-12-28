@@ -42,6 +42,7 @@ type drawItem struct {
 	data                               uintptr
 }
 type desk struct {
+	dpi           int
 	gallery       gallery
 	playback      playback
 	profileBase   videoProfile
@@ -77,8 +78,11 @@ func typeface(height, weight int) uintptr {
 	v, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(-height), 0, 0, 0, uintptr(weight), 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(wide("Segoe UI"))))
 	return v
 }
+// px converts a 96 DPI layout measurement to the system display scale.
+func (d *desk) px(n int) int { return (n*d.dpi + 48) / 96 }
+
 func (d *desk) add(tab, id int, class, title string, style uintptr, x, y, w, h int, f uintptr) uintptr {
-	v, _, err := user.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(wide(class))), uintptr(unsafe.Pointer(wide(title))), 0x40000000|style, uintptr(x), uintptr(y), uintptr(w), uintptr(h), d.w, uintptr(id), d.instance, 0)
+	v, _, err := user.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(wide(class))), uintptr(unsafe.Pointer(wide(title))), 0x40000000|style, uintptr(d.px(x)), uintptr(d.px(y)), uintptr(d.px(w)), uintptr(d.px(h)), d.w, uintptr(id), d.instance, 0)
 	if v == 0 {
 		panic(err)
 	}
@@ -104,10 +108,14 @@ func (d *desk) button(t, id int, s string, x, y, w int) {
 }
 func (d *desk) edit(t, id int, s string, x, y, w int) {
 	v := d.add(t, id, "EDIT", s, 0x810080, x, y, w, 28, 0)
-	send(v, 0xd3, 3, 0x60006)
+	send(v, 0xd3, 3, uintptr(d.px(6))*0x10001)
 	send(v, 0xc5, 1024, 0)
 }
-func (d *desk) text(id int, s string) { setText(d.controls[id], s) }
+func (d *desk) text(id int, s string) {
+	if w := d.controls[id]; getText(w) != s {
+		setText(w, s)
+	}
+}
 func (d *desk) dialog(s string, flags uintptr) bool {
 	v, _, _ := user.NewProc("MessageBoxW").Call(d.w, uintptr(unsafe.Pointer(wide(s))), uintptr(unsafe.Pointer(wide("Replay150 Studio"))), flags)
 	return v == 6
@@ -147,10 +155,10 @@ func (d *desk) show(n int) {
 }
 func (d *desk) build() {
 	d.controls = map[int]uintptr{}
-	d.normal = typeface(16, 400)
-	d.bold = typeface(16, 600)
-	d.heading = typeface(28, 600)
-	d.hero = typeface(44, 600)
+	d.normal = typeface(d.px(16), 400)
+	d.bold = typeface(d.px(16), 600)
+	d.heading = typeface(d.px(28), 600)
+	d.hero = typeface(d.px(44), 600)
 	d.label(-1, 1, "Replay150", 24, 24, 180, 44, d.heading)
 	for i, title := range []string{"Overview", "Recording", "Clips", "Games", "Updates", "Tools"} {
 		d.button(-1, 10+i, title, 20, 100+i*48, 160)
@@ -208,7 +216,7 @@ func (d *desk) fields() {
 		x, y := 218+i%3*212, 77+i/3*69
 		d.label(1, 0, n, x, y, 202, 22, 0)
 		w := d.add(1, 100+i, "COMBOBOX", "", 0x210003, x, y+23, 200, 290, d.normal)
-		send(w, 0x153, ^uintptr(0), 23)
+		send(w, 0x153, ^uintptr(0), uintptr(d.px(23)))
 		for _, v := range nativeChoices(i) {
 			label := nativeOption(i, v)
 			user.NewProc("SendMessageW").Call(w, 0x143, 0, uintptr(unsafe.Pointer(wide(label))))
@@ -475,6 +483,9 @@ func (d *desk) action(id, code int) {
 		return
 	}
 	if id == 61 && code == 1 {
+		if d.playback.player != 0 && d.playback.name == d.selected(61, d.listings) {
+			return // A click on the playing clip must not stop it.
+		}
 		d.selectClip()
 		return
 	}
@@ -598,16 +609,17 @@ func (d *desk) draw(item *drawItem) {
 	}
 	if id == 32 {
 		width := r.right - r.left
+		fillArea(dc, r, paper)
 		bar := r
-		bar.top += 10
+		bar.top += int32(d.px(10))
 		fillArea(dc, bar, 0x453c34)
 		for i := int32(0); i <= 40; i++ {
 			x := r.left + (width-1)*i/40
-			top := r.top + 6
+			top := r.top + int32(d.px(6))
 			if i%5 == 0 {
 				top = r.top
 			}
-			fillArea(dc, rect{x, top, x + 1, r.top + 9}, mutedColor)
+			fillArea(dc, rect{x, top, x + int32(d.px(1)), r.top + int32(d.px(9))}, mutedColor)
 		}
 		r = bar
 		if d.current.Config.Seconds > 0 {
@@ -645,7 +657,7 @@ func studioProc(w, msg, a, b uintptr) uintptr {
 	switch msg {
 	case 0x2c:
 		if a == 61 && b != 0 {
-			*(*uint32)(unsafe.Pointer(b + 16)) = 58
+			*(*uint32)(unsafe.Pointer(b + 16)) = uint32(d.px(58))
 			return 1
 		}
 	case 0x138:
@@ -658,6 +670,15 @@ func studioProc(w, msg, a, b uintptr) uintptr {
 			paint("SetTextColor", a, mint)
 		}
 		return d.bg
+	case 0x134: // Both list boxes; combo drop-downs keep native colors.
+		paint("SetBkColor", a, paper)
+		paint("SetTextColor", a, textColor)
+		return d.bg
+	case 0x114:
+		if b != 0 && b == d.controls[150] {
+			d.scrub(int(a & 0xffff))
+			return 0
+		}
 	case 0x2b:
 		if b != 0 {
 			d.draw((*drawItem)(unsafe.Pointer(b)))
@@ -720,7 +741,17 @@ func nativeStudio() {
 	if hr, _, _ := ole.NewProc("CoInitializeEx").Call(0, 2); int32(hr) >= 0 {
 		defer ole.NewProc("CoUninitialize").Call()
 	}
-	d := &desk{in: json.NewDecoder(os.Stdin), out: json.NewEncoder(os.Stdout), trimDone: make(chan panelState, 1)}
+	// The recorder process is untouched; only this window opts out of bitmap stretching.
+	win("SetProcessDPIAware")
+	dc := win("GetDC", 0)
+	dpi := int(paint("GetDeviceCaps", dc, 88)) // LOGPIXELSX
+	win("ReleaseDC", 0, dc)
+	if dpi < 96 {
+		dpi = 96
+	}
+	bars := [2]uint32{8, 4} // Trackbar class for the seek control.
+	syscall.NewLazyDLL("comctl32.dll").NewProc("InitCommonControlsEx").Call(uintptr(unsafe.Pointer(&bars)))
+	d := &desk{dpi: dpi, in: json.NewDecoder(os.Stdin), out: json.NewEncoder(os.Stdout), trimDone: make(chan panelState, 1)}
 	defer d.playback.close()
 	windowUI = d
 	d.current = d.call(panelRequest{})
@@ -732,15 +763,19 @@ func nativeStudio() {
 	if v, _, e := user.NewProc("RegisterClassExW").Call(uintptr(unsafe.Pointer(&wc))); v == 0 {
 		panic(e)
 	}
-	x := (int(win("GetSystemMetrics", 0)) - 888) / 2
-	y := (int(win("GetSystemMetrics", 1)) - 620) / 2
+	const style = 0x02ca0000
+	frame := rect{0, 0, int32(d.px(872)), int32(d.px(581))}
+	user.NewProc("AdjustWindowRectEx").Call(uintptr(unsafe.Pointer(&frame)), style, 0, 0)
+	width, height := int(frame.right-frame.left), int(frame.bottom-frame.top)
+	x := (int(win("GetSystemMetrics", 0)) - width) / 2
+	y := (int(win("GetSystemMetrics", 1)) - height) / 2
 	if x < 0 {
 		x = 0
 	}
 	if y < 0 {
 		y = 0
 	}
-	w, _, err := user.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide("Replay150 Studio"))), 0x02ca0000, uintptr(x), uintptr(y), 888, 620, 0, 0, d.instance, 0)
+	w, _, err := user.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide("Replay150 Studio"))), style, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0, 0, d.instance, 0)
 	runtime.KeepAlive(name)
 	if w == 0 {
 		panic(err)

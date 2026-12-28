@@ -10,6 +10,7 @@ import (
 )
 
 var storageLimits = []int{0, 5, 10, 25, 50, 100}
+var removeClip = os.Remove
 
 type managedClip struct {
 	Name           string
@@ -62,21 +63,27 @@ func maintainClips(index, dir, name string, limit int64, enabled func() bool) (i
 		}
 	}
 	removed := 0
+	var failed error
+	var locked []managedClip
 	for total > limit && len(kept) > 0 {
 		old := kept[0]
 		if !enabled() {
-			return removed, nil
+			break
 		}
 		if current, ok := managedFile(dir, old.Name); ok && current == old {
-			if err := os.Remove(filepath.Join(dir, old.Name)); err != nil {
-				return removed, err
+			if err := removeClip(filepath.Join(dir, old.Name)); err != nil {
+				// Stay managed and try again after a later save.
+				failed = err
+				locked = append(locked, old)
+				kept = kept[1:]
+				continue
 			}
 			removed++
 		}
 		total -= old.Size
 		kept = kept[1:]
 	}
-	ledger.Clips = append(kept, latest)
+	ledger.Clips = append(append(locked, kept...), latest)
 	data, err := json.Marshal(ledger)
 	if err != nil {
 		return removed, err
@@ -84,7 +91,10 @@ func maintainClips(index, dir, name string, limit int64, enabled func() bool) (i
 	if err = os.WriteFile(index+".tmp", data, 0600); err != nil {
 		return removed, err
 	}
-	return removed, os.Rename(index+".tmp", index)
+	if err = os.Rename(index+".tmp", index); err != nil {
+		return removed, err
+	}
+	return removed, failed
 }
 
 func batteryFPS(fps int, enabled, onBattery bool) int {

@@ -93,3 +93,38 @@ func TestSegmentReader(t *testing.T) {
 		t.Fatal(n, err, out.String())
 	}
 }
+
+func TestCleanupSkipsLockedClip(t *testing.T) {
+	dir := t.TempDir()
+	index := filepath.Join(dir, "index.json")
+	names := []string{"2026-01-01 00-00-00.001.mp4", "2026-01-01 00-00-00.002.mp4", "2026-01-01 00-00-00.003.mp4"}
+	save := func(name string, limit int64) (int, error) {
+		return maintainClips(index, dir, name, limit, func() bool { return true })
+	}
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("12345"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range names[:2] {
+		if _, err := save(name, 100); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() { removeClip = os.Remove }()
+	removeClip = func(path string) error {
+		if filepath.Base(path) == names[0] {
+			return os.ErrPermission
+		}
+		return os.Remove(path)
+	}
+	if n, err := save(names[2], 5); n != 1 || err == nil || !present(filepath.Join(dir, names[0])) || present(filepath.Join(dir, names[1])) {
+		t.Fatal("locked clip handling", n, err)
+	}
+	removeClip = os.Remove
+	if n, err := save(names[2], 5); n != 1 || err != nil || present(filepath.Join(dir, names[0])) {
+		t.Fatal("locked clip was forgotten", n, err)
+	}
+}
+
+func present(path string) bool { _, err := os.Stat(path); return err == nil }

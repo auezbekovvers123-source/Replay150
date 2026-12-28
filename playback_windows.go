@@ -45,6 +45,8 @@ type playback struct {
 	position, duration, resume int64
 	volume                     int
 	muted, mic, dual, playing  bool
+	dragging                   bool
+	name                       string
 }
 
 func (p *playback) close() {
@@ -130,6 +132,8 @@ func (p *playback) sound() {
 func mediaLabel(t int64) string { s := t / 10000000; return fmt.Sprintf("%d:%02d", s/60, s%60) }
 func (d *desk) stopPlayback() {
 	d.playback.close()
+	send(d.controls[150], 0x405, 1, 0)
+	win("EnableWindow", d.controls[150], 0)
 	d.text(62, "Play")
 	d.text(146, "Audio")
 	d.text(147, "")
@@ -176,7 +180,10 @@ func (d *desk) pollPlayback() {
 		d.text(62, "Play")
 	}
 	p.position = p.clock(mfGetPosition)
-	d.text(147, mediaLabel(p.position)+" / "+mediaLabel(p.duration))
+	win("EnableWindow", d.controls[150], 1)
+	if !p.dragging {
+		d.showPosition(p.position)
+	}
 	if p.dual {
 		if p.mic {
 			d.text(146, "Mic")
@@ -185,6 +192,30 @@ func (d *desk) pollPlayback() {
 		}
 	} else {
 		d.text(146, "Single / silent")
+	}
+}
+// The seek bar counts tenths of a second.
+func (d *desk) showPosition(t int64) {
+	send(d.controls[150], 0x408, 1, uintptr(d.playback.duration/1000000))
+	send(d.controls[150], 0x405, 1, uintptr(t/1000000))
+	d.text(147, mediaLabel(t)+" / "+mediaLabel(d.playback.duration))
+}
+
+// Dragging only previews the time; the player seeks once on release.
+func (d *desk) scrub(code int) {
+	p := &d.playback
+	if p.player == 0 || !p.opening.IsZero() {
+		return
+	}
+	t := int64(send(d.controls[150], 0x400, 0, 0)) * 1000000
+	switch code {
+	case 5: // TB_THUMBTRACK
+		p.dragging = true
+		d.text(147, mediaLabel(t)+" / "+mediaLabel(p.duration))
+	case 8: // TB_ENDTRACK
+		p.dragging = false
+		p.seek(t)
+		p.position = t
 	}
 }
 func (d *desk) playAction(id int) {
@@ -205,6 +236,7 @@ func (d *desk) playAction(id int) {
 			d.playbackFailed()
 			return
 		}
+		p.name = d.selected(61, d.listings)
 		d.text(68, "Use the audio button to switch between recorded tracks.")
 		return
 	}

@@ -26,6 +26,8 @@ Tests cover settings, encoder argument generation, audio clock catch-up, silent 
 
 - Register two games. Set Source and 60 FPS on one, leave the other global. Restart, verify inheritance, change the inactive profile and confirm the active buffer survives. Check game switching and reset.
 - At 100%, 125% and 150% Windows scaling, navigate by keyboard. Check a large library, rapid scrolling, deletion during preview, changing folders and closing Studio during decoding.
+- Drag the seek bar while playing and paused. Arrow keys move five seconds and Page Up or Page Down ten. Clicking the playing clip in the list must not stop it.
+- With a small cleanup limit in a disposable folder, preview the oldest clip while saving. Stop, save again and confirm the old clip is then removed.
 - Play silent, playback-only, dual-track and HEVC clips. Verify both audio choices, pause, skip, mute, stop, external fallback and trim. Check that Stop releases the file and returning to the tray leaves no preview process.
 - Save during playback. Measure closed, open and playing Studio separately from the standalone benchmark.
 

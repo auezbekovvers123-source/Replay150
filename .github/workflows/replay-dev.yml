@@ -1,7 +1,7 @@
 name: Replay150 development checks
 on:
   push:
-    branches: [dev/0.2.10-studio]
+    branches: [dev/0.2.10-studio, claude/sharp-cray-6dlece]
 permissions:
   contents: read
 jobs:

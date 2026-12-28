@@ -21,26 +21,30 @@ func (d *desk) galleryControls() {
 	d.playback.volume = 80
 	d.label(2, 60, "", 218, 78, 623, 27, 0)
 	// Fixed-height owner drawn rows retain standard keyboard navigation.
-	d.add(2, 61, "LISTBOX", "", 0xa10151, 218, 110, 256, 298, 0)
-	send(d.controls[61], 0x1a0, 0, 58)
+	d.add(2, 61, "LISTBOX", "", 0xa10151, 218, 110, 256, 314, 0)
+	send(d.controls[61], 0x1a0, 0, uintptr(d.px(58)))
 	d.add(2, 140, "STATIC", "", 0xd, 486, 110, 352, 198, 0)
-	d.button(2, 62, "Play", 486, 316, 84)
-	d.button(2, 141, "−5 s", 576, 316, 56)
-	d.button(2, 142, "+5 s", 638, 316, 56)
-	d.label(2, 147, "", 706, 325, 135, 26, 0)
-	d.button(2, 143, "−", 486, 361, 47)
-	d.button(2, 144, "+", 539, 361, 47)
-	d.button(2, 145, "Mute 80%", 592, 361, 108)
-	d.button(2, 146, "Audio", 706, 361, 132)
-	d.button(2, 63, "Refresh", 218, 413, 113)
-	d.button(2, 64, "Folder", 338, 413, 136)
-	d.button(2, 148, "Open externally", 486, 413, 207)
-	d.button(2, 149, "Stop", 700, 413, 138)
-	d.edit(2, 65, "0", 218, 469, 82)
-	d.edit(2, 66, "", 308, 469, 82)
-	d.label(2, 0, "Start / end in seconds", 402, 472, 186, 27, 0)
-	d.button(2, 67, "Save trimmed copy", 595, 465, 243)
-	d.label(2, 68, "", 218, 517, 620, 54, 0)
+	d.add(2, 150, "msctls_trackbar32", "", 0x10010, 482, 312, 360, 28, 0)
+	send(d.controls[150], 0x417, 0, 50)  // Arrow keys move 5 s.
+	send(d.controls[150], 0x415, 0, 100) // Page keys move 10 s.
+	win("EnableWindow", d.controls[150], 0)
+	d.button(2, 62, "Play", 486, 344, 84)
+	d.button(2, 141, "−5 s", 576, 344, 56)
+	d.button(2, 142, "+5 s", 638, 344, 56)
+	d.label(2, 147, "", 706, 353, 135, 26, 0)
+	d.button(2, 143, "−", 486, 387, 47)
+	d.button(2, 144, "+", 539, 387, 47)
+	d.button(2, 145, "Mute 80%", 592, 387, 108)
+	d.button(2, 146, "Audio", 706, 387, 132)
+	d.button(2, 63, "Refresh", 218, 430, 113)
+	d.button(2, 64, "Folder", 338, 430, 136)
+	d.button(2, 148, "Open externally", 486, 430, 207)
+	d.button(2, 149, "Stop", 700, 430, 138)
+	d.edit(2, 65, "0", 218, 481, 82)
+	d.edit(2, 66, "", 308, 481, 82)
+	d.label(2, 0, "Start / end in seconds", 402, 484, 186, 27, 0)
+	d.button(2, 67, "Save trimmed copy", 595, 477, 243)
+	d.label(2, 68, "", 218, 526, 620, 48, 0)
 }
 func (g *gallery) abort() {
 	if g.cancel != nil {
@@ -142,25 +146,35 @@ func (d *desk) drawClip(item *drawItem) {
 		if strings.Contains(name, "-trim-") {
 			title += " · Trim"
 		}
-		label := rect{r.left + 95, r.top + 7, r.right, r.bottom}
+		label := rect{r.left + int32(d.px(95)), r.top + int32(d.px(7)), r.right, r.bottom}
 		old := paint("SelectObject", dc, d.normal)
 		paint("SetTextColor", dc, textColor)
 		paint("SetBkMode", dc, 1)
 		user.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(wide(fmt.Sprintf("%s\n%s", title, name[:10])))), ^uintptr(0), uintptr(unsafe.Pointer(&label)), 0x800)
 		paint("SelectObject", dc, old)
-		r.left += 5
-		r.top += 6
-		r.right = r.left + 80
-		r.bottom = r.top + 45
+		r.left += int32(d.px(5))
+		r.top += int32(d.px(6))
+		r.right = r.left + int32(d.px(80))
+		r.bottom = r.top + int32(d.px(45))
 	} else if d.playback.player != 0 {
 		com(d.playback.player, mfUpdate)
 		return
 	}
 	fillArea(dc, r, 0x100e0c)
-	pixels, ok := d.gallery.cache.get(d.gallery.keys[name])
-	if !ok || len(pixels) != thumbBytes {
+	key, seen := d.gallery.keys[name]
+	pixels, ok := d.gallery.cache.get(key)
+	if len(pixels) != thumbBytes {
+		// Cached failures and unreadable files say so; pending ones stay blank.
+		if ok || seen && key.path == "" {
+			old := paint("SelectObject", dc, d.normal)
+			paint("SetTextColor", dc, mutedColor)
+			paint("SetBkMode", dc, 1)
+			user.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(wide("No preview"))), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x825)
+			paint("SelectObject", dc, old)
+		}
 		return
 	}
+	paint("SetStretchBltMode", dc, 4) // HALFTONE
 	// Top-down, uncompressed BGRA DIB.
 	header := [10]int32{40, thumbWidth, -thumbHeight, 32<<16 | 1, 0, thumbBytes}
 	gdi.NewProc("StretchDIBits").Call(dc, uintptr(r.left), uintptr(r.top), uintptr(r.right-r.left), uintptr(r.bottom-r.top), 0, 0, thumbWidth, thumbHeight, uintptr(unsafe.Pointer(&pixels[0])), uintptr(unsafe.Pointer(&header[0])), 0, 0xcc0020)

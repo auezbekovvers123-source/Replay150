@@ -10,9 +10,11 @@ Save the last 2 minutes and 30 seconds of gameplay as an MP4. Replay150 runs in 
 
 **Games** lets you select a remembered executable and override resolution, frame rate, bitrate, encoder or codec. Each Global field follows Recording. Use global settings removes the overrides for that game. Save a replay before changing its profile. Audio, storage and privacy stay global. Profiles live locally in profiles.json.
 
-**Clips** loads thumbnails for visible recordings on demand. Select a clip and choose Play or double-click it. Skip five seconds, adjust volume, mute or switch playback and microphone tracks on dual-track Replay150 clips. Changing tracks reopens the clip near the current position. Stop or leave Clips to release playback. Windows Media Foundation and installed codecs determine playback support. Use Open externally if preview fails.
+**Clips** loads thumbnails for visible recordings on demand. Select a clip and choose Play or double-click it. Drag the seek bar or skip five seconds, adjust volume, mute or switch playback and microphone tracks on dual-track Replay150 clips. Changing tracks reopens the clip near the current position. Stop or leave Clips to release playback. Windows Media Foundation and installed codecs determine playback support. Use Open externally if preview fails.
 
 The preview cache holds up to twelve 352 × 198 BGRA images in Studio memory. Closing Studio leaves the tray recorder running. No playback component runs in the capture loop.
+
+The window follows the Windows display scale set at sign-in. A recording that cannot be decoded shows No preview. If automatic cleanup cannot delete an old clip because it is open, the clip stays managed and is removed after a later save.
 
 ## Reliability tools in 0.2.9
 
