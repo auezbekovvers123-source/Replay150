@@ -1,4 +1,4 @@
-# Replay150 Studio 0.2.20 Preview
+# Replay150 Studio 0.2.21 Preview
 
 Save the last 2 minutes and 30 seconds of gameplay as an MP4.
 
@@ -32,11 +32,13 @@ Titles, games and favorites live locally in clips.json. If that file is damaged,
 
 **Save sound** is on by default. Choose one in **Settings → Sound**; picking one plays it. A low falling sound means the replay was not saved. The Windows notification is silent while the sound is on. When everything you hear is recorded, the tone can be heard in the next clip.
 
-While a game records, the check that decodes a one-second sample backs off from every 25 seconds to every 100 seconds when footage is healthy. These checks run at idle CPU priority. The effect on frame times has not been measured.
+While a game records, the check that decodes a few sample pictures backs off from every 25 seconds to every 100 seconds when footage is healthy. These checks run at idle CPU priority. The effect on frame times has not been measured.
 
 **Playing on a stretched resolution?** Windows captures the picture before your display stretches it. With **Settings → Recording → Picture shape** on **Automatic**, Replay150 notices a stretched screen and saves replays the way you see them. Settings from earlier versions stay as they were, so choose Automatic once if you upgraded. You can also set the shape for a single game on the Games page.
 
 **Does it work on this PC?** Choose **Settings → Recording → Recording check**, then play for 20 seconds. Studio tells you whether picture and sound were recorded, whether they line up, and gives an estimate of what recording costs your game.
+
+**Leaving the game for a moment** no longer breaks the replay. Recording of the game window and the chosen sound continues for up to about three seconds, then stops. It stops at once when you pause or minimize the game.
 
 Closing Studio leaves the tray recorder running. No drawing or playback runs in the recorder.
 

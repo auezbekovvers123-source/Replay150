@@ -4,8 +4,10 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"html/template"
 	"math"
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -41,20 +43,30 @@ func TestReport(t *testing.T) {
 }
 
 func TestVideoMotion(t *testing.T) {
-	for _, src := range []string{"color=black", "color=blue", "testsrc2"} {
-		c := ff("-v", "error", "-f", "lavfi", "-i", src+"=size=320x180:rate=30:duration=2", "-c:v", "libx264", "-threads", "1", "-g", "30", "-bf", "0", "-pat_period", "9999", "-f", "mpegts", "pipe:1")
-		if src != "testsrc2" {
-			c.Args[6] = src + ":size=320x180:rate=30:duration=2"
-		}
-		b, e := c.Output()
-		if e != nil {
-			t.Fatal(e)
-		}
-		r := &ring{}
-		r.read(bytes.NewReader(b))
-		e = r.motionCheck(ff)
-		if src == "testsrc2" && e != nil || src == "color=black" && e != errBlack || src == "color=blue" && e != errStill {
-			t.Fatalf("%s %v", src, e)
+	// Six seconds are judged by the first picture of each second, two in full.
+	for _, length := range []int{2, 6} {
+		for src, want := range map[string]error{"color=black:": errBlack, "color=blue:": errStill, "testsrc2=": nil} {
+			b, e := ff("-v", "error", "-f", "lavfi", "-i", fmt.Sprintf("%ssize=320x180:rate=30:duration=%d", src, length), "-c:v", "libx264", "-threads", "1", "-g", "30", "-bf", "0", "-pat_period", "9999", "-f", "mpegts", "pipe:1").Output()
+			if e != nil {
+				t.Fatal(e)
+			}
+			r := &ring{}
+			r.read(bytes.NewReader(b))
+			runs := 0
+			e = r.motionCheck(func(a ...string) *exec.Cmd { runs++; return ff(a...) })
+			if e != want || runs != 1 || r.readers != 0 {
+				t.Fatalf("%s %d s: %v, %d runs", src, length, e, runs)
+			}
+			// An encoder without marked key pictures is still judged, not failed.
+			e = r.motionCheck(func(a ...string) *exec.Cmd {
+				if strings.Contains(strings.Join(a, " "), "nokey") {
+					return ff("-v", "error", "-f", "lavfi", "-i", "color=black", "-frames:v", "0", "-f", "rawvideo", "pipe:1")
+				}
+				return ff(a...)
+			})
+			if e != want {
+				t.Fatalf("%s %d s without key pictures: %v", src, length, e)
+			}
 		}
 	}
 }

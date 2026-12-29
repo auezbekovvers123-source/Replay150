@@ -89,7 +89,7 @@ func captureDevice(stop <-chan struct{}, track *trackClock, hwnd uintptr, mic bo
 	currentID := endpointID(device)
 	var polls int
 	var silence [38400]byte
-	tick := time.NewTicker(10 * time.Millisecond)
+	tick := time.NewTicker(audioPoll)
 	defer tick.Stop()
 	for {
 		select {
@@ -99,7 +99,7 @@ func captureDevice(stop <-chan struct{}, track *trackClock, hwnd uintptr, mic bo
 		}
 		if device != nil && enumerator != nil {
 			polls++
-			if polls >= 100 {
+			if polls >= int(time.Second/audioPoll) {
 				polls = 0
 				var next *wca.IMMDevice
 				if enumerator.GetDefaultAudioEndpoint(direction, 0, &next) == nil && next != nil {
@@ -173,6 +173,7 @@ func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings, m
 	}
 	w := newPCMQueue(dst)
 	defer w.Close()
+	w.most *= 1 + c.Mic
 	stop := make(chan struct{})
 	defer close(stop)
 	var playback, mic trackClock
@@ -182,11 +183,13 @@ func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings, m
 	}
 	var a, b [blockBytes]byte
 	var both [2 * blockBytes]byte
+	var batch []byte
 	var sent int64
 	warned := false
-	tick := time.NewTicker(10 * time.Millisecond)
+	tick := time.NewTicker(audioFeed)
 	defer tick.Stop()
 	for range tick.C {
+		batch = batch[:0]
 		due := dueBlocks(time.Since(start), sent)
 		if due > maxQueued { // The PC slept, or this process was frozen.
 			return fmt.Errorf("sound fell %d s behind", due/100)
@@ -226,10 +229,13 @@ func feedAudio(dst io.WriteCloser, failed chan bool, hwnd uintptr, c settings, m
 				default:
 				}
 			}
-			if _, err := w.Write(data); err != nil {
+			batch = append(batch, data...)
+			sent++
+		}
+		if len(batch) > 0 {
+			if _, err := w.Write(batch); err != nil {
 				return err
 			}
-			sent++
 		}
 	}
 	return nil

@@ -344,7 +344,14 @@ func ready() {
 	var recent *session
 	var expires time.Time
 	paused := false
-	previous := ""
+	previous, shown := "", ""
+	show := func(label string) { // Every change goes through Windows' taskbar, so only when it says something new.
+		if label != shown {
+			shown = label
+			state.SetTitle(label)
+			systray.SetTooltip("Replay150 | " + label)
+		}
+	}
 	stop := func() {
 		if s != nil {
 			s.kill("stopped by Replay150")
@@ -440,11 +447,14 @@ func ready() {
 		writeLog("recording check failed: %s", line.Title)
 		tell("Recording check: "+line.Title, line.Text, failedTone())
 	}
-	// Set when a game is on a stretched screen. Reading it takes a moment, so only now and then.
+	// Set when a game is on a stretched screen. Reading it asks the display driver, which can
+	// hold up a game, so only after the window or the display has changed and once more after.
 	var screen [2]int
-	var screenSize [2]int32
+	var screenView view
 	var screenRead time.Time
+	var screenSure bool
 	var unsettled int
+	var look glance
 	queue := func(a *session, sample bool) (saved string) {
 		if pending >= cap(jobs) {
 			tell("Replay queue full", "Three saves in progress. Try again shortly.", failedTone())
@@ -627,8 +637,7 @@ func ready() {
 			}
 			if idleStatus != previous {
 				idleStatus = previous
-				state.SetTitle(previous)
-				systray.SetTooltip("Replay150 | " + previous)
+				show(previous)
 			}
 			if active {
 				systray.SetIcon(idle)
@@ -861,6 +870,9 @@ func ready() {
 						h = win
 						game = path
 						lastGame = filepath.Base(path)
+						look.back()
+					} else if look.away(s != nil, s != nil && onScreen(target)) {
+						h, game = target, s.game
 					}
 				}
 			}
@@ -879,8 +891,9 @@ func ready() {
 			effective := selected
 			effective.FPS = batteryFPS(selected.FPS, cfg.BatterySaver, unplugged)
 			if h != 0 {
-				if size := windowSize(h); size != screenSize || time.Since(screenRead) > 10*time.Second {
-					screen, screenSize, screenRead = screenStretch(h), size, time.Now()
+				if now := viewOf(h); now != screenView || !screenSure && time.Since(screenRead) > 3*time.Second {
+					screenSure = now == screenView
+					screen, screenView, screenRead = screenStretch(h), now, time.Now()
 				}
 			}
 			if selected.Shape == autoShape {
@@ -916,7 +929,7 @@ func ready() {
 			// A returning game often switches the screen a moment after its window appears.
 			if h != 0 && s == nil && recent != nil && recent.game == game && recent.screen != effective.screen && unsettled < 3 {
 				unsettled++
-				screenRead = time.Time{}
+				screenView = view{}
 				continue
 			}
 			unsettled = 0
@@ -1068,6 +1081,7 @@ func ready() {
 					label = fmt.Sprintf("Game unfocused | %d s ready to save", recent.buffered())
 				}
 			}
+			tray := label // Without the counter, which changes every second.
 			if ok {
 				label += " | " + s.summary()
 			}
@@ -1112,11 +1126,8 @@ func ready() {
 				}
 				active = ok
 			}
-			if label != previous {
-				state.SetTitle(label)
-				systray.SetTooltip("Replay150 | " + label)
-				previous = label
-			}
+			show(tray)
+			previous = label
 		case path := <-selectGame:
 			if path == "" {
 				tell("Game not added", "Windows did not identify this window. Focus the game itself and try again.", failedTone())

@@ -273,8 +273,136 @@ func TestMixedFrameRateReplay(t *testing.T) {
 	file := filepath.Join(t.TempDir(),"adaptive.mp4")
 	if err := r.save(file, ff); err != nil { t.Fatal(err) }
 	data, err := exec.Command("ffprobe","-v","error","-count_frames","-select_streams","v:0","-show_entries","stream=nb_read_frames","-of","csv=p=0",file).Output()
-	if err != nil || strings.TrimSpace(string(data)) != "450" { t.Fatal("expected 3 complete seconds per rate",string(data),err) }
+	if err != nil || strings.TrimSpace(string(data)) != "509" { t.Fatal("expected 3 complete seconds per rate and the newest moment",string(data),err) }
 	if output, err := ff("-v","error","-xerror","-i",file,"-map","0:v","-map","0:a","-f","null","-").CombinedOutput(); err != nil {
 		t.Fatal(string(output),err)
 	}
+}
+
+// cutStream records a pattern that changes in every frame, with sound.
+func cutStream(t *testing.T, tracks int) []byte {
+	t.Helper()
+	args := []string{"-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=30:d=4", "-f", "lavfi", "-i", "sine=duration=4:sample_rate=48000", "-map", "0:v"}
+	for i := 0; i < tracks; i++ {
+		args = append(args, "-map", "1:a")
+	}
+	b, err := ff(append(args, "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", "-g", "30", "-bf", "0", "-c:a", "aac", "-pat_period", "9999", "-f", "mpegts", "-muxdelay", "0", "-pes_payload_size", "0", "pipe:1")...).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// clipLength decodes everything strictly and counts the pictures.
+func clipLength(t *testing.T, path string) int {
+	t.Helper()
+	b, err := ff("-v", "error", "-xerror", "-i", path, "-map", "0:v", "-fps_mode", "passthrough", "-vf", "scale=8:8", "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1", "-map", "0:a", "-f", "null", "-").Output()
+	if err != nil {
+		t.Fatal(path, err)
+	}
+	return len(b) / 64
+}
+
+// The action that made someone press the shortcut is in the newest second,
+// which is not complete yet.
+func TestSaveIncludesTheNewestMoment(t *testing.T) {
+	for tracks := 1; tracks <= 2; tracks++ {
+		b := cutStream(t, tracks)
+		packets := len(b) / 188
+		pictures := func(n int) (count int) { // Pictures that have fully arrived.
+			for i := 0; i < n; i++ {
+				if p := b[i*188:]; p[1] == 0x41 && p[2] == 0 {
+					count++
+				}
+			}
+			return max(count-1, 0)
+		}
+		for i := 0; i < 12; i++ {
+			n := packets/3 + (packets*2/3)*i/12 + i*7 // Anywhere, also in the middle of a picture.
+			r := &ring{seconds: 150}
+			if err := r.read(bytes.NewReader(b[:n*188+i*13%188])); err == nil {
+				t.Fatal("the stream did not end")
+			}
+			path := filepath.Join(t.TempDir(), "newest.mp4")
+			if err := r.save(path, ff); err != nil {
+				t.Fatal(n, err)
+			}
+			if got, want := clipLength(t, path), pictures(n); got != want {
+				t.Fatalf("%d of %d packets: saved %d pictures, received %d", n, packets, got, want)
+			}
+		}
+	}
+}
+
+// Saving must not disturb, or be disturbed by, a recording that carries on.
+func TestSaveWhileRecording(t *testing.T) {
+	b := cutStream(t, 1)
+	whole := &ring{seconds: 9}
+	whole.read(bytes.NewReader(b))
+	most := 0
+	for _, c := range whole.chunks {
+		most = max(most, len(c))
+	}
+	r := &ring{seconds: 2, chunkBytes: most * 10 / 11} // Tight, so buffers grow, retire and get used again.
+	from, to := io.Pipe()
+	ended := make(chan error, 1)
+	go func() { ended <- r.read(from) }()
+	saves := make(chan error, 8)
+	started := 0
+	const pieces = 80
+	for i := 0; i < pieces; i++ {
+		to.Write(b[len(b)*i/pieces : len(b)*(i+1)/pieces])
+		if n, _, _, _ := r.stats(); n > 0 && i%8 == 5 {
+			path := filepath.Join(t.TempDir(), "live.mp4")
+			save := r.snapshot(path, ff)
+			started++
+			go func() {
+				err := save()
+				if err == nil {
+					err = ff("-v", "error", "-xerror", "-i", path, "-f", "null", "-").Run()
+				}
+				saves <- err
+			}()
+		}
+	}
+	to.Close()
+	if err := <-ended; err != io.EOF {
+		t.Fatal(err)
+	}
+	for i := 0; i < started; i++ {
+		if err := <-saves; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if started < 3 || r.readers != 0 {
+		t.Fatal(started, r.readers)
+	}
+	// A new recording into the same replay starts without the old remainder.
+	first := append([]byte(nil), b[:188*3]...)
+	r.read(bytes.NewReader(first))
+	if r.open != nil {
+		t.Fatal("the end of an earlier recording came back")
+	}
+}
+
+func TestShortFocusLossKeepsRecording(t *testing.T) {
+	var g glance
+	run := func(recording, visible bool, want ...bool) {
+		t.Helper()
+		for i, w := range want {
+			if got := g.away(recording, visible); got != w {
+				t.Fatalf("second %d: %v", i+1, got)
+			}
+		}
+	}
+	run(true, true, true, true, true, false, false) // Stays away.
+	g.back()
+	run(true, true, true, true)
+	g.back() // Back in time, so the count starts over.
+	run(true, true, true, true, true, false)
+	g.back()
+	run(true, false, false) // Minimized or closed.
+	run(true, true, false)  // Shown again behind other windows: still away.
+	g.back()
+	run(false, true, false, false) // Nothing was recording.
 }

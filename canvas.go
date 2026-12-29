@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"math"
 	"runtime"
 	"sync"
@@ -97,6 +98,16 @@ type canvas struct {
 
 // changed lists the areas that differ between two frames.
 func changed(old, next []op, all area) []area {
+	before := next                                           // Everything drawn, for the frosted shapes below.
+	for len(old) > 0 && len(next) > 0 && old[0] == next[0] { // Most of a window stays as it was.
+		old, next = old[1:], next[1:]
+	}
+	for len(old) > 0 && len(next) > 0 && old[len(old)-1] == next[len(next)-1] {
+		old, next = old[:len(old)-1], next[:len(next)-1]
+	}
+	if len(old) == 0 && len(next) == 0 {
+		return nil
+	}
 	count := make(map[op]int, len(old))
 	for _, o := range old {
 		count[o]++
@@ -135,7 +146,7 @@ func changed(old, next []op, all area) []area {
 	// Frosted shapes read what is behind them, so they repaint as a whole.
 	for again := true; again; {
 		again = false
-		for _, o := range next {
+		for _, o := range before {
 			if o.kind != frostShape {
 				continue
 			}
@@ -196,24 +207,14 @@ func (c *canvas) bands(ops []op, d area) {
 	if d.size() < 60000 {
 		n = 1
 	}
-	var work sync.WaitGroup
-	for i := 0; i < n; i++ {
+	inBands(n, func(i int) {
 		strip := area{d.x0, d.y0 + (d.y1-d.y0)*i/n, d.x1, d.y0 + (d.y1-d.y0)*(i+1)/n}
-		run := func() {
-			for k := range ops {
-				if b := ops[k].box.cut(strip); !b.empty() {
-					ops[k].paint(c.picture, b)
-				}
+		for k := range ops {
+			if b := ops[k].box.cut(strip); !b.empty() {
+				ops[k].paint(c.picture, b)
 			}
 		}
-		if n == 1 {
-			run()
-			return
-		}
-		work.Add(1)
-		go func() { defer work.Done(); run() }()
-	}
-	work.Wait()
+	})
 }
 
 func (o *op) paint(p *picture, b area) {
@@ -235,10 +236,62 @@ func (o *op) paint(p *picture, b area) {
 
 // blend mixes one color into one pixel. a is 0 to 255.
 func blend(q []byte, r, g, b, a int) {
-	q = q[:3:3]
-	q[0] = byte(int(q[0]) + ((b-int(q[0]))*a+127)/255)
-	q[1] = byte(int(q[1]) + ((g-int(q[1]))*a+127)/255)
-	q[2] = byte(int(q[2]) + ((r-int(q[2]))*a+127)/255)
+	mixOf(r, g, b, a).one(q)
+}
+
+// tint is a color prepared for mixing into many pixels. The channels sit in
+// 16-bit lanes of one number, so a pixel or two take a single multiplication.
+type tint struct{ even, odd, keep uint64 }
+
+const lanes, half = 0x00ff00ff00ff00ff, 0x0080008000800080
+
+func mixOf(r, g, b, a int) tint {
+	even := uint64(b) | uint64(r)<<16
+	odd := uint64(g) | 255<<16 // The window stays opaque.
+	return tint{(even|even<<32)*uint64(a) + half, (odd|odd<<32)*uint64(a) + half, uint64(255 - a)}
+}
+func (t tint) mix(p uint64) uint64 {
+	even, odd := p&lanes*t.keep+t.even, p>>8&lanes*t.keep+t.odd
+	even = (even + even>>8&lanes) >> 8 & lanes // Divides every lane by 255, rounded.
+	odd = (odd + odd>>8&lanes) & (lanes << 8)
+	return even | odd
+}
+func (t tint) one(q []byte) {
+	binary.LittleEndian.PutUint32(q, uint32(t.mix(uint64(binary.LittleEndian.Uint32(q)))))
+}
+
+// all mixes the color into a row of pixels.
+func (t tint) all(row []byte) {
+	for len(row) >= 8 {
+		binary.LittleEndian.PutUint64(row, t.mix(binary.LittleEndian.Uint64(row)))
+		row = row[8:]
+	}
+	if len(row) >= 4 {
+		t.one(row)
+	}
+}
+
+// cross mixes one row of pixels into another.
+func cross(row, from []byte, a int) {
+	k, keep := uint64(a), uint64(255-a)
+	for i := 0; i+4 <= len(row); i += 4 {
+		p, q := uint64(binary.LittleEndian.Uint32(row[i:])), uint64(binary.LittleEndian.Uint32(from[i:]))|255<<24
+		even, odd := p&lanes*keep+q&lanes*k+half, p>>8&lanes*keep+q>>8&lanes*k+half
+		even = (even + even>>8&lanes) >> 8 & lanes
+		odd = (odd + odd>>8&lanes) & (lanes << 8)
+		binary.LittleEndian.PutUint32(row[i:], uint32(even|odd))
+	}
+}
+
+// flood fills a row with one opaque color.
+func flood(row []byte, r, g, b int) {
+	if len(row) < 4 {
+		return
+	}
+	row[0], row[1], row[2], row[3] = byte(b), byte(g), byte(r), 255
+	for n := 4; n < len(row); n *= 2 {
+		copy(row[n:], row[:n])
+	}
 }
 
 // tone is the color for one row.
@@ -275,9 +328,23 @@ func (c corner) dist(x, y float32) float32 {
 	if !c.smooth {
 		return float32(math.Sqrt(float64(x*x+y*y))) - c.r
 	}
-	const n = 2.5
-	return float32(math.Pow(math.Pow(float64(x), n)+math.Pow(float64(y), n), 1/n)) - c.r
+	if x < y {
+		x, y = y, x
+	}
+	at := y / x * float32(len(bends)-2)
+	i := int(at)
+	return x*(bends[i]+(bends[i+1]-bends[i])*(at-float32(i))) - c.r
 }
+
+// bends holds the length of (1, t) for t from 0 to 1, measured so that equal
+// lengths trace a continuous corner. Every other point is a multiple of these.
+var bends = func() (out [514]float32) {
+	const n = 2.5
+	for i := range out {
+		out[i] = float32(math.Pow(1+math.Pow(float64(i)/float64(len(out)-2), n), 1/n))
+	}
+	return
+}()
 
 // edge returns the coverage at a pixel for a shape inset by d.
 type outline struct {
@@ -307,6 +374,11 @@ func (o *outline) solid(py int) (int, int) {
 	return int(o.cx - o.hw + in + 1), int(o.cx + o.hw - in - 1)
 }
 
+// flat returns the columns between the corners.
+func (o *outline) flat() (int, int) {
+	return int(o.cx-o.hw+o.c.r) + 1, int(o.cx+o.hw-o.c.r) - 1
+}
+
 func (o *op) paintFill(p *picture, b area) {
 	line := outlineOf(o.x, o.y, o.w, o.h, o.r)
 	for y := b.y0; y < b.y1; y++ {
@@ -327,13 +399,9 @@ func (o *op) paintFill(p *picture, b area) {
 		}
 		soft(b.x0, x0)
 		if a == 255 {
-			for i := x0 * 4; i < x1*4; i += 4 {
-				row[i], row[i+1], row[i+2] = byte(bl), byte(g), byte(r)
-			}
-		} else {
-			for i := x0 * 4; i < x1*4; i += 4 {
-				blend(row[i:], r, g, bl, a)
-			}
+			flood(row[x0*4:x1*4], r, g, bl)
+		} else if a > 0 {
+			mixOf(r, g, bl, a).all(row[x0*4 : x1*4])
 		}
 		soft(x1, b.x1)
 	}
@@ -355,6 +423,13 @@ func (o *op) paintLine(p *picture, b area) {
 		if float32(y) > o.y+line.c.r+1 && float32(y) < o.y+o.h-line.c.r-2 && int(o.w) > 2*edge {
 			draw(b.x0, min(b.x1, int(o.x)+edge))
 			draw(max(b.x0, int(o.x+o.w)-edge), b.x1)
+			continue
+		}
+		// Between the corners, only the rows along the edge itself have a line.
+		left, right := line.flat()
+		if d := line.dist(int(line.cx), y); right > left && (d < -o.s-0.5 || d > 0.5) {
+			draw(b.x0, min(b.x1, left))
+			draw(max(b.x0, right), b.x1)
 		} else {
 			draw(b.x0, b.x1)
 		}
@@ -365,19 +440,37 @@ func (o *op) paintShadow(p *picture, b area) {
 	r, g, bl, a := int(o.from>>24), int(o.from>>16&255), int(o.from>>8&255), float32(o.from&255)
 	above := line // The shape that casts it, which sits a little higher.
 	above.cy -= o.a0
+	flat0, flat1 := line.flat()
 	for y := b.y0; y < b.y1; y++ {
 		row := p.pix[y*p.w*4 : (y+1)*p.w*4]
-		x0, x1 := above.solid(y)
-		for x := b.x0; x < b.x1; x++ {
-			if x >= x0 && x < x1 {
-				x = min(x1, b.x1) - 1 // Covered by the shape itself.
-				continue
-			}
-			d := line.dist(x, y)
-			if k := 1 - max(d, 0)/o.s; k > 0 {
-				blend(row[x*4:], r, g, bl, int(a*k*k*k+0.5))
+		x0, x1 := above.solid(y) // Covered by the shape itself.
+		strength := func(x int) int {
+			k := max(1-max(line.dist(x, y), 0)/o.s, 0)
+			return int(a*k*k*k + 0.5)
+		}
+		soft := func(from, to int) {
+			for x := max(from, b.x0); x < min(to, b.x1); x++ {
+				if k := strength(x); k > 0 {
+					blend(row[x*4:], r, g, bl, k)
+				}
 			}
 		}
+		if x1 > x0 {
+			soft(b.x0, x0)
+			soft(x1, b.x1)
+			continue
+		}
+		// Between the corners a row has a single tone.
+		left, right := max(flat0, b.x0), min(flat1, b.x1)
+		if right <= left {
+			soft(b.x0, b.x1)
+			continue
+		}
+		soft(b.x0, left)
+		if k := strength(left); k > 0 {
+			mixOf(r, g, bl, k).all(row[left*4 : right*4])
+		}
+		soft(right, b.x1)
 	}
 }
 func (o *op) paintRing(p *picture, b area) {
@@ -447,15 +540,16 @@ func (o *op) paintImage(p *picture, b area) {
 			continue
 		}
 		from := o.pic.pix[sy*o.pic.w*4 : (sy+1)*o.pic.w*4]
-		if same && alpha == 255 && x1 > x0 {
-			s, e := max(x0, b.x0), min(x1, b.x1)
-			if e > s {
-				copy(row[s*4:e*4], from[(s-int(o.x))*4:])
+		if s, e := max(x0, b.x0), min(x1, b.x1); same && e > s {
+			if part := from[(s-int(o.x))*4:]; alpha == 255 {
+				copy(row[s*4:e*4], part)
+			} else {
+				cross(row[s*4:e*4], part, alpha)
 			}
 		}
 		for x := b.x0; x < b.x1; x++ {
 			inside := x >= x0 && x < x1
-			if inside && same && alpha == 255 {
+			if inside && same {
 				x = min(x1, b.x1) - 1
 				continue
 			}
@@ -571,39 +665,85 @@ func smear(in []float32, w, h, r int) []float32 {
 	return pass(pass(in, w, h, 3, w*3), h, w, w*3, 3)
 }
 
-// scaled resizes with an average over each source block, so small thumbnails stay sharp.
+// scaled resizes with an average over each source block, so small thumbnails stay
+// sharp. Enlarging needs only the pixels around each point.
 func (p *picture) scaled(w, h int) *picture {
 	if w == p.w && h == p.h || w <= 0 || h <= 0 {
 		return p
 	}
 	out := newPicture(w, h)
 	out.soft = p.soft
-	const n = 3
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			var sum [4]float32
-			for j := 0; j < n; j++ {
-				fy := max((float32(y)+(float32(j)+0.5)/n)*float32(p.h)/float32(h)-0.5, 0)
-				y0 := min(int(fy), p.h-1)
-				y1 := min(y0+1, p.h-1)
-				fy -= float32(y0)
-				for i := 0; i < n; i++ {
-					fx := max((float32(x)+(float32(i)+0.5)/n)*float32(p.w)/float32(w)-0.5, 0)
-					x0 := min(int(fx), p.w-1)
-					x1 := min(x0+1, p.w-1)
-					fx -= float32(x0)
-					a, b := p.pix[(y0*p.w+x0)*4:], p.pix[(y0*p.w+x1)*4:]
-					c, d := p.pix[(y1*p.w+x0)*4:], p.pix[(y1*p.w+x1)*4:]
-					for k := range sum {
-						sum[k] += (float32(a[k])*(1-fx)+float32(b[k])*fx)*(1-fy) + (float32(c[k])*(1-fx)+float32(d[k])*fx)*fy
-					}
+	n := 3
+	if w >= p.w && h >= p.h {
+		n = 1
+	}
+	type step struct {
+		at, next int
+		part     uint32 // Of 256.
+	}
+	steps := func(size, from int) []step {
+		list := make([]step, size*n)
+		for i := range list {
+			v := max((2*i+1)*from*128/len(list)-128, 0)
+			at := min(v>>8, from-1)
+			list[i] = step{at, min(at+1, from-1), uint32(v & 255)}
+		}
+		return list
+	}
+	across, down := steps(w, p.w), steps(h, p.h)
+	scale := uint64(1<<16/(n*n) + n/3) // Divides by the number of samples.
+	parts := max(min(painters, h/16), 1)
+	inBands(parts, func(part int) {
+		var kept [8][]uint32 // Source rows that are already resized across.
+		var row [8]int
+		line := func(y int) []uint32 {
+			k := y & 7
+			if kept[k] == nil {
+				kept[k] = make([]uint32, w*4)
+			} else if row[k] == y {
+				return kept[k]
+			}
+			row[k] = y
+			to, from := kept[k], p.pix[y*p.w*4:(y+1)*p.w*4]
+			for x := 0; x < w; x++ {
+				var sum [4]uint32
+				for _, s := range across[x*n : x*n+n] {
+					a, b, l := from[s.at*4:s.at*4+4:s.at*4+4], from[s.next*4:s.next*4+4:s.next*4+4], 256-s.part
+					sum[0] += uint32(a[0])*l + uint32(b[0])*s.part
+					sum[1] += uint32(a[1])*l + uint32(b[1])*s.part
+					sum[2] += uint32(a[2])*l + uint32(b[2])*s.part
+					sum[3] += uint32(a[3])*l + uint32(b[3])*s.part
+				}
+				copy(to[x*4:x*4+4], sum[:])
+			}
+			return to
+		}
+		sum := make([]uint32, w*4)
+		for y := h * part / parts; y < h*(part+1)/parts; y++ {
+			clear(sum)
+			for _, s := range down[y*n : y*n+n] {
+				a, b := line(s.at), line(s.next)
+				a, b = a[:len(sum)], b[:len(sum)]
+				for i := range sum {
+					sum[i] += a[i]*(256-s.part) + b[i]*s.part
 				}
 			}
-			q := out.pix[(y*w+x)*4:]
-			for k := range sum {
-				q[k] = byte(sum[k]/(n*n) + 0.5)
+			to := out.pix[y*w*4 : (y+1)*w*4]
+			for i, v := range sum {
+				to[i] = byte((uint64(v)*scale + 1<<31) >> 32)
 			}
 		}
-	}
+	})
 	return out
+}
+
+// inBands runs n parts of a picture side by side.
+func inBands(n int, run func(part int)) {
+	var work sync.WaitGroup
+	for i := 1; i < n; i++ {
+		work.Add(1)
+		go func() { defer work.Done(); run(i) }()
+	}
+	run(0)
+	work.Wait()
 }

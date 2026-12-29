@@ -114,17 +114,27 @@ func dueBlocks(elapsed time.Duration, sent int64) int64 {
 const audioPatience = 15 * time.Second
 const maxQueued = int64(audioPatience / (10 * time.Millisecond))
 
+// Sound is moved a few blocks at a time. Every trip wakes this process and
+// FFmpeg, and each wake can take a moment from the game. Both steps together
+// stay well inside the reserve.
+const (
+	audioPoll = 20 * time.Millisecond // Reading from Windows, which keeps 200 ms.
+	audioFeed = 40 * time.Millisecond // Writing to FFmpeg, which reads 40 ms at once.
+)
+
 type pcmQueue struct {
 	mu     sync.Mutex
 	more   *sync.Cond
 	blocks [][]byte
+	held   int // Bytes waiting.
+	most   int
 	closed bool
 	failed error
 	done   chan struct{}
 }
 
 func newPCMQueue(dst io.WriteCloser) *pcmQueue {
-	q := &pcmQueue{done: make(chan struct{})}
+	q := &pcmQueue{done: make(chan struct{}), most: int(maxQueued) * blockBytes}
 	q.more = sync.NewCond(&q.mu)
 	go func() {
 		defer close(q.done)
@@ -141,6 +151,7 @@ func newPCMQueue(dst io.WriteCloser) *pcmQueue {
 			b := q.blocks[0]
 			q.blocks[0] = nil
 			q.blocks = q.blocks[1:]
+			q.held -= len(b)
 			q.mu.Unlock()
 			if n, e := dst.Write(b); e != nil || n != len(b) {
 				if e == nil {
@@ -163,10 +174,11 @@ func (q *pcmQueue) Write(data []byte) (int, error) {
 	if q.failed != nil || q.closed {
 		return 0, fmt.Errorf("FFmpeg stopped reading sound (%v)", q.failed)
 	}
-	if int64(len(q.blocks)) >= maxQueued {
+	if q.held >= q.most {
 		return 0, errors.New("FFmpeg read no sound for 15 s")
 	}
 	q.blocks = append(q.blocks, append([]byte(nil), data...))
+	q.held += len(data)
 	q.more.Signal()
 	return len(data), nil
 }

@@ -2,6 +2,25 @@ package main
 
 import "time"
 
+// glance keeps a capture alive while something else has the focus for a moment,
+// such as a notification or an overlay. Starting over costs the game a hitch and
+// leaves a hole in the replay.
+type glance struct{ ticks int }
+
+const glanceTicks = 3 // Seconds.
+
+func (g *glance) back() { g.ticks = 0 }
+
+// away counts one second without focus. True means carry on.
+func (g *glance) away(recording, visible bool) bool {
+	if !recording || !visible {
+		g.ticks = glanceTicks // Coming back is the only way to start again.
+		return false
+	}
+	g.ticks++
+	return g.ticks <= glanceTicks
+}
+
 const healthMinimum = 25 * time.Second
 const healthMaximum = 100 * time.Second // Shorter than the default replay, so a fault cannot fill it.
 

@@ -19,6 +19,7 @@ type ring struct {
 	allocated, limit int
 	sync.Mutex
 	chunks              [][]byte
+	open                []byte // Whole frames of the second that is still being recorded.
 	last                time.Time
 	size                int
 	readers             int
@@ -49,6 +50,7 @@ func (r *ring) read(src io.Reader) error {
 	b := bufio.NewReaderSize(src, 188*256)
 	var g bytes.Buffer
 	r.Lock()
+	r.open = nil
 	if r.readers == 0 && r.retired != nil {
 		g = *bytes.NewBuffer(r.retired[:0])
 		r.retired, r.reusable = nil, false
@@ -73,7 +75,7 @@ func (r *ring) read(src io.Reader) error {
 		if pat && video {
 			var recycle []byte
 			r.Lock()
-			r.chunks = append(r.chunks, g.Bytes())
+			r.chunks, r.open = append(r.chunks, g.Bytes()), nil
 			r.size += g.Len()
 			r.allocated += g.Cap()
 			r.last = time.Now()
@@ -108,6 +110,13 @@ func (r *ring) read(src io.Reader) error {
 				g = *bytes.NewBuffer(make([]byte, 0, chunkBytes))
 			}
 		}
+		if video && p[1] == 0x41 && p[2] == 0 {
+			// A new frame starts, so everything before it is complete. The
+			// buffer only grows until this second is done.
+			r.Lock()
+			r.open = g.Bytes()
+			r.Unlock()
+		}
 		// First mapped stream is video on PID 256. Require a random access
 		// indicator and video PES start, not just a repeated program table.
 		if p[1] == 0x41 && p[2] == 0 && p[3]&0x30 == 0x30 && p[4] > 0 && p[5]&0x40 != 0 {
@@ -140,6 +149,9 @@ func (r *ring) snapshotTail(path string, command func(...string) *exec.Cmd, seco
 		chunks = chunks[len(chunks)-seconds:]
 	}
 	a := append([][]byte(nil), chunks...)
+	if seconds == 0 && len(a) > 0 && len(r.open) > 0 {
+		a = append(a, r.open) // The moment right before the shortcut.
+	}
 	r.Unlock()
 	return func() error {
 		defer r.releaseReader()
@@ -296,19 +308,37 @@ var errBlack = errors.New("Video sample is black")
 var errStill = errors.New("Video sample is still")
 
 func (r *ring) motionCheck(command func(...string) *exec.Cmd) error {
+	const pictures = 4
 	r.Lock()
-	if len(r.chunks) == 0 {
+	n := len(r.chunks)
+	if n == 0 {
 		r.Unlock()
 		return fmt.Errorf("No complete video segment")
 	}
 	r.readers++
-	b := r.chunks[len(r.chunks)-1]
+	recent := append([][]byte(nil), r.chunks[max(n-pictures, 0):]...)
 	defer r.releaseReader()
 	r.Unlock()
-	c := command("-nostdin", "-v", "error", "-threads", "1", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-vf", "fps=4,scale=64:36", "-frames:v", "4", "-pix_fmt", "gray", "-c:v", "rawvideo", "-threads", "1", "-f", "rawvideo", "pipe:1")
-	c.Stdin = bytes.NewReader(b)
-	frames, e := c.Output()
 	const size = 64 * 36
+	var frames []byte
+	var e error
+	decode := func(chunks [][]byte, pick, filter string) {
+		args := []string{"-nostdin", "-v", "error", "-threads", "1"}
+		if pick != "" {
+			args = append(args, "-skip_frame", pick)
+		}
+		c := command(append(args, "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-fps_mode", "passthrough", "-vf", filter, "-frames:v", fmt.Sprint(pictures), "-pix_fmt", "gray", "-c:v", "rawvideo", "-threads", "1", "-f", "rawvideo", "pipe:1")...)
+		c.Stdin = &segmentStream{chunks: chunks}
+		frames, e = c.Output()
+	}
+	// Every second starts with a picture that decodes by itself. Reading only
+	// those costs a fraction of decoding a whole second beside the game.
+	if len(recent) == pictures {
+		decode(recent, "nokey", "scale=64:36")
+	}
+	if e != nil || len(frames) < 3*size {
+		decode(recent[len(recent)-1:], "", "fps=4,scale=64:36") // Some encoders mark them in another way.
+	}
 	if e != nil || len(frames) < 3*size {
 		return errUndecodable
 	}

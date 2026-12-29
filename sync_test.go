@@ -134,3 +134,43 @@ func TestStretchedScreenIsRecognized(t *testing.T) {
 		}
 	}
 }
+
+// Sound moves in small batches to spare the game. Every block must still be
+// there in time, from the slowest reading of Windows' own buffer.
+func TestBatchedSoundIsComplete(t *testing.T) {
+	const step = 10 * time.Millisecond
+	if audioPoll%step != 0 || audioFeed%step != 0 || audioPoll+audioFeed >= audioReserve/2 {
+		t.Fatal("too close to the reserve")
+	}
+	for late := time.Duration(0); late <= 60*time.Millisecond; late += step { // A busy PC wakes the reader late.
+		var track trackClock
+		track.connected(true)
+		var sent, read int64
+		var block [blockBytes]byte
+		writes := 0
+		for now := step; now <= 3*time.Second; now += step {
+			if (now-late)%audioPoll == 0 && now > late {
+				for ; read < int64(now/step); read++ {
+					track.put(read*blockFrames, bytes.Repeat([]byte{byte(read + 1), 1, 2, 3}, blockFrames), false)
+				}
+			}
+			if now%audioFeed != 0 {
+				continue
+			}
+			due := dueBlocks(now, sent)
+			for i := int64(0); i < due; i++ {
+				track.take(block[:])
+				if !bytes.Equal(block[:], bytes.Repeat([]byte{byte(sent + 1), 1, 2, 3}, blockFrames)) {
+					t.Fatalf("late by %v: block %d is wrong", late, sent)
+				}
+				sent++
+			}
+			if due > 0 {
+				writes++
+			}
+		}
+		if sent < 280 || writes > 75 {
+			t.Fatal(sent, writes)
+		}
+	}
+}

@@ -5,6 +5,30 @@ import (
 	"unsafe"
 )
 
+// view is what can change when a game switches the screen. Reading it is cheap.
+type view struct {
+	size    [2]int32
+	display uintptr
+	area    [4]int32
+}
+
+func viewOf(hwnd uintptr) view {
+	v := view{size: windowSize(hwnd), display: displayFor(hwnd)}
+	info := new([10]uint32)
+	info[0] = 40
+	if ok, _, _ := user.NewProc("GetMonitorInfoW").Call(v.display, uintptr(unsafe.Pointer(info))); ok != 0 {
+		v.area = [4]int32{int32(info[1]), int32(info[2]), int32(info[3]), int32(info[4])}
+	}
+	return v
+}
+
+// onScreen is false for a window that is closed, hidden or minimized.
+func onScreen(hwnd uintptr) bool {
+	shown, _, _ := user.NewProc("IsWindowVisible").Call(hwnd)
+	small, _, _ := user.NewProc("IsIconic").Call(hwnd)
+	return shown != 0 && small == 0
+}
+
 // screenStretch finds the panel's shape when the display under a window runs a
 // mode of another shape and Windows fills the panel with it, as with stretched
 // 4:3. Zero means the picture is shown as it is.

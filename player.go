@@ -51,8 +51,12 @@ func readFacts(text string) (clipFacts, error) {
 func seconds(v float64) string { return strconv.FormatFloat(v, 'f', 3, 64) }
 
 func pictureArgs(path string, from float64, w, h, fps int) []string {
+	scaler := "bicubic"
+	if !manyCores {
+		scaler = "bilinear" // A quarter less work, and hard to tell apart in motion.
+	}
 	return []string{"-nostdin", "-v", "error", "-ss", seconds(from), "-i", path, "-map", "0:v:0", "-an",
-		"-vf", fmt.Sprintf("fps=%d,scale=trunc(iw*sar/2)*2:ih,setsar=1,scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black", fps, w, h, w, h),
+		"-vf", fmt.Sprintf("fps=%d,scale=trunc(iw*sar/2)*2:ih,setsar=1,scale=%d:%d:force_original_aspect_ratio=decrease:flags=%s,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black", fps, w, h, scaler, w, h),
 		"-pix_fmt", "bgra", "-f", "rawvideo", "pipe:1"}
 }
 
