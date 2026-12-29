@@ -4,6 +4,7 @@ Studio is a control panel for a game recorder. It should feel like an app that c
 
 - **One canvas:** `ui.go`, `controls.go` and the `app*.go` files draw everything. They know nothing about Windows and run in tests. `host_windows.go` is the only part that does.
 - **Layers:** content sits on a quiet background in solid cards. Glass (live blur) is only for things that float above content: menus, the page bar while scrolling, messages and full-screen controls.
+- **Window:** it has no Windows frame at all. `shape.go` cuts the corners and casts the shadow. The sidebar's corners share a center with the window's: 16 inside, 26 outside, 10 apart. Keep nested corners that way.
 - **Type:** Inter, four weights. Page titles are 30, card titles 26, rows 14 and notes 13. Supporting text uses a quieter color, not a tiny size.
 - **Color:** mint marks the main action, buffered footage, switches that are on, the current choice and keyboard focus. Icon tiles in settings rows carry the other colors.
 - **Icons:** Phosphor, filled. Icons sit beside words unless the meaning is universal.

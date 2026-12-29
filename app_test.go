@@ -558,3 +558,44 @@ func TestClipHeadings(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowShape(t *testing.T) {
+	p := newPicture(200, 120)
+	for i := range p.pix {
+		p.pix[i] = 255
+	}
+	out := make([]byte, len(p.pix))
+	p.present(out, area{0, 0, 200, 60}, 26) // In two parts, as partial repaints do.
+	p.present(out, area{0, 60, 200, 120}, 26)
+	alpha := func(x, y int) byte { return out[(y*200+x)*4+3] }
+	for _, c := range [][2]int{{0, 0}, {199, 0}, {0, 119}, {199, 119}} {
+		if alpha(c[0], c[1]) != 0 {
+			t.Error("corner is not cut:", c)
+		}
+	}
+	if alpha(100, 0) != 255 || alpha(0, 60) != 255 || alpha(8, 8) != 255 {
+		t.Error("edges must stay solid")
+	}
+	for y := 0; y < 120; y++ {
+		for x := 0; x < 200; x++ {
+			o := (y*200 + x) * 4
+			if alpha(x, y) != alpha(199-x, 119-y) || out[o] > out[o+3] {
+				t.Fatal("uneven or not premultiplied at", x, y)
+			}
+		}
+	}
+	p.present(out, area{0, 0, 200, 120}, 0)
+	if alpha(0, 0) != 255 {
+		t.Error("an enlarged window has square corners")
+	}
+	const m = 44
+	s := make([]byte, (300+2*m)*(200+2*m)*4)
+	castShadow(s, 300, 200, m, 26, 12, 0.42)
+	at := func(x, y int) byte { return s[(y*(300+2*m)+x)*4+3] }
+	if at(194, m+100) != 0 || at(m+30, m+3) != 0 {
+		t.Error("the shadow covers the window")
+	}
+	if at(0, 144) != 0 || at(194, 0) != 0 || at(194, 200+2*m-1) > 2 || at(194, m+203) <= at(194, m-4) || at(194, m+203) < 20 {
+		t.Error("shadow", at(0, 144), at(194, 0), at(194, 200+2*m-1), at(194, m+203), at(194, m-4))
+	}
+}

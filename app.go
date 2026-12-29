@@ -42,6 +42,7 @@ var places = []struct{ title, icon string }{{"Home", "house"}, {"Clips", "clips"
 const sideWide, barTall = 208, 56
 
 type app struct {
+	corner   float32 // Radius of the window, or 0 when it fills the screen.
 	ui       *ui
 	host     host
 	state    panelState
@@ -293,6 +294,13 @@ func (a *app) window() {
 	if a.sheet != nil && a.sheet.open || a.menu != nil && a.menu.open {
 		a.lights() // The window can always be closed or moved.
 	}
+	if a.corner > 0 { // A fine edge separates the window from what is behind it.
+		edge := ink(0xffffff2e)
+		if !t.dark {
+			edge = 0x00000030
+		}
+		u.line(box{0, 0, u.w, u.h}, a.corner, 1, edge)
+	}
 }
 
 func (a *app) lights() {
@@ -322,19 +330,19 @@ func (a *app) lights() {
 
 func (a *app) sidebar() {
 	u, t := a.ui, a.ui.theme
-	b := box{10, 10, sideWide - 6, u.h - 20}
-	u.shadow(b, 20, 20, 4, t.shadow.fade(0.7))
-	u.shade(b, 20, t.sideTint, t.sidebar)
-	u.rim(b, 20, 1, t.rimTop, t.rimLow)
+	b := box{sideInset, sideInset, sideWide - 6, u.h - 2*sideInset}
+	u.shadow(b, sideRound, 20, 4, t.shadow.fade(0.7))
+	u.shade(b, sideRound, t.sideTint, t.sidebar)
+	u.rim(b, sideRound, 1, t.rimTop, t.rimLow)
 	a.lights()
 	y := float32(62)
 	spot := u.spring("side/at", float32(a.page), 0.3)
-	u.fill(box{b.x + 8, y + spot*40, b.w - 16, 36}, 11, t.hover)
+	u.fill(box{b.x + 8, y + spot*40, b.w - 16, 36}, 9, t.hover)
 	for i, p := range places {
 		id := "side/" + p.title
 		at := box{b.x + 8, y + float32(i)*40, b.w - 16, 36}
 		hot := u.spring(id+"/hot", on(u.hot == id && i != a.page), 0.18)
-		u.fill(at, 11, t.hover.fade(hot*0.6))
+		u.fill(at, 9, t.hover.fade(hot*0.6))
 		c, tc, w := t.second, t.text, medium
 		if i == a.page {
 			c, w = t.accentText, semibold

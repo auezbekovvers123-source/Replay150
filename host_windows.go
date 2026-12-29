@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,13 +66,6 @@ type winClass struct {
 	classExtra, winExtra                             int32
 	instance, icon, cursor, brush, menu, name, small uintptr
 }
-type paintInfo struct {
-	dc              uintptr
-	erase           int32
-	area            rect
-	restore, update int32
-	reserved        [32]byte
-}
 type monitorInfo struct {
 	size       uint32
 	area, work rect
@@ -101,12 +95,21 @@ type studio struct {
 	goOn     chan bool
 	last     time.Time
 	tracking bool
+	at       rect // Where the window is.
+	before   rect // Where it was before it was enlarged.
+	zoomed   bool
 	full     bool
-	place    [11]uint32 // WINDOWPLACEMENT from before full screen.
+	drawing  bool
+	drag     uintptr // 0, 2 to move, or the resize border being pulled.
+	grab     [2]float32
+	from     rect
+	pixels   surface
+	shade    uintptr // A second window below this one, holding only the shadow.
+	shadow   surface
 	modal    bool
 	high     uint16 // First half of a character outside the basic range.
 	spoken   string
-	cursors  [4]uintptr
+	cursors  [8]uintptr
 }
 
 var window *studio
@@ -322,29 +325,28 @@ func (s *studio) window(command string) {
 	case "minimize":
 		win("ShowWindow", s.w, 6)
 	case "zoom":
-		mode := uintptr(3)
-		if win("IsZoomed", s.w) != 0 {
-			mode = 9
+		if s.full {
+			return
 		}
-		win("ShowWindow", s.w, mode)
+		if s.zoomed = !s.zoomed; s.zoomed {
+			s.before = s.at
+			s.move(s.monitor().work)
+		} else {
+			s.move(s.before)
+		}
 	case "full":
 		if s.full {
 			return
 		}
-		s.place[0] = 44
-		win("GetWindowPlacement", s.w, uintptr(unsafe.Pointer(&s.place)))
 		s.full = true
-		m := s.monitor().area
-		win("SetWindowLongPtrW", s.w, ^uintptr(15), 0x92000000) // GWL_STYLE without a frame.
-		win("SetWindowPos", s.w, 0, uintptr(m.left), uintptr(m.top), uintptr(m.right-m.left), uintptr(m.bottom-m.top), 0x20)
+		s.from = s.at
+		s.move(s.monitor().area)
 	case "normal":
 		if !s.full {
 			return
 		}
 		s.full = false
-		win("SetWindowLongPtrW", s.w, ^uintptr(15), windowStyle|0x10000000)
-		win("SetWindowPlacement", s.w, uintptr(unsafe.Pointer(&s.place)))
-		win("SetWindowPos", s.w, 0, 0, 0, 0, 0, 0x37)
+		s.move(s.from)
 	}
 }
 func (s *studio) monitor() monitorInfo {
@@ -355,37 +357,200 @@ func (s *studio) monitor() monitorInfo {
 
 // Drawing.
 
-// render draws one frame now. It returns true while something is moving.
-func (s *studio) render() bool {
-	var r rect
-	win("GetClientRect", s.w, uintptr(unsafe.Pointer(&r)))
-	w, h := int(r.right), int(r.bottom)
-	if w <= 0 || h <= 0 {
+// surface is a bitmap that Windows can show with see-through pixels.
+type surface struct {
+	w, h         int
+	dc, bmp, old uintptr
+	pix          []byte
+}
+
+func (f *surface) size(w, h int) bool {
+	if f.w == w && f.h == h {
+		return f.pix != nil
+	}
+	f.free()
+	header := [10]int32{40, int32(w), int32(-h), 32<<16 | 1}
+	var bits uintptr
+	f.dc = paint("CreateCompatibleDC", 0)
+	f.bmp = paint("CreateDIBSection", f.dc, uintptr(unsafe.Pointer(&header[0])), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if f.bmp == 0 {
+		f.free()
 		return false
 	}
+	f.old = paint("SelectObject", f.dc, f.bmp)
+	f.w, f.h, f.pix = w, h, unsafe.Slice((*byte)(unsafe.Pointer(bits)), w*h*4)
+	return true
+}
+func (f *surface) free() {
+	if f.bmp != 0 {
+		paint("SelectObject", f.dc, f.old)
+		paint("DeleteObject", f.bmp)
+	}
+	if f.dc != 0 {
+		paint("DeleteDC", f.dc)
+	}
+	*f = surface{}
+}
+
+// show gives a window its place, size and pixels in one step.
+func (f *surface) show(w uintptr, x, y int32, dirty *rect) {
+	paint("GdiFlush")
+	blend := uint32(1<<24 | 255<<16) // Per-pixel alpha.
+	to, size, from := [2]int32{x, y}, [2]int32{int32(f.w), int32(f.h)}, [2]int32{}
+	info := struct { // Real pointers, so the collector keeps what they lead to in place.
+		bytes    uint32
+		screen   uintptr
+		to, size unsafe.Pointer
+		dc       uintptr
+		from     unsafe.Pointer
+		key      uint32
+		blend    unsafe.Pointer
+		flags    uint32
+		dirty    unsafe.Pointer
+	}{to: unsafe.Pointer(&to), size: unsafe.Pointer(&size), dc: f.dc, from: unsafe.Pointer(&from), blend: unsafe.Pointer(&blend), flags: 2, dirty: unsafe.Pointer(dirty)}
+	info.bytes = uint32(unsafe.Sizeof(info))
+	win("UpdateLayeredWindowIndirect", w, uintptr(unsafe.Pointer(&info)))
+}
+
+// render draws one frame now. It returns true while something is moving.
+func (s *studio) render() bool {
+	w, h := int(s.at.right-s.at.left), int(s.at.bottom-s.at.top)
+	if s.drawing || w <= 0 || h <= 0 {
+		return false
+	}
+	s.drawing = true
+	defer func() { s.drawing = false }()
 	if s.canvas.picture == nil || s.canvas.w != w || s.canvas.h != h {
 		s.canvas = canvas{picture: newPicture(w, h)}
 	}
+	if !s.pixels.size(w, h) {
+		return false
+	}
+	s.app.corner = windowEdge
+	if s.zoomed || s.full {
+		s.app.corner = 0
+	}
 	busy := s.app.frame(float32(w)/s.scale, float32(h)/s.scale)
-	dirty := s.canvas.draw(s.app.ui.ops)
-	if len(dirty) > 0 {
-		dc := win("GetDC", s.w)
-		for _, d := range dirty {
-			s.blit(dc, d)
+	var all area
+	for _, d := range s.canvas.draw(s.app.ui.ops) {
+		if d = d.cut(area{0, 0, w, h}); d.empty() {
+			continue
 		}
-		win("ReleaseDC", s.w, dc)
+		s.canvas.present(s.pixels.pix, d, s.app.corner*s.scale)
+		if all.empty() {
+			all = d
+		} else {
+			all = area{min(all.x0, d.x0), min(all.y0, d.y0), max(all.x1, d.x1), max(all.y1, d.y1)}
+		}
+	}
+	if !all.empty() {
+		s.pixels.show(s.w, s.at.left, s.at.top, &rect{int32(all.x0), int32(all.y0), int32(all.x1), int32(all.y1)})
 	}
 	s.speak()
 	return busy
 }
-func (s *studio) blit(dc uintptr, d area) {
-	c := s.canvas
-	if d = d.cut(area{0, 0, c.w, c.h}); d.empty() {
+
+// move puts the window somewhere else, drawn at its new size.
+func (s *studio) move(to rect) {
+	same := to.right-to.left == s.at.right-s.at.left && to.bottom-to.top == s.at.bottom-s.at.top
+	s.at = to
+	if same {
+		win("SetWindowPos", s.w, 0, uintptr(to.left), uintptr(to.top), 0, 0, 0x15)
+	}
+	s.canvas.shown = nil // The corners may have changed.
+	if !same {
+		s.render()
+		s.wake()
+	}
+	s.castShadow()
+}
+
+// castShadow keeps the shadow under the window.
+func (s *studio) castShadow() {
+	if s.shade == 0 {
 		return
 	}
-	tall := d.y1 - d.y0
-	header := [10]int32{40, int32(c.w), int32(-tall), 32<<16 | 1}
-	paint("SetDIBitsToDevice", dc, uintptr(d.x0), uintptr(d.y0), uintptr(d.x1-d.x0), uintptr(tall), uintptr(d.x0), 0, 0, uintptr(tall), uintptr(unsafe.Pointer(&c.pix[d.y0*c.w*4])), uintptr(unsafe.Pointer(&header[0])), 0)
+	if s.zoomed || s.full || win("IsWindowVisible", s.w) == 0 || win("IsIconic", s.w) != 0 {
+		win("ShowWindow", s.shade, 0)
+		return
+	}
+	w, h, m := int(s.at.right-s.at.left), int(s.at.bottom-s.at.top), int(shadowSize*s.scale)
+	fresh := s.shadow.w != w+2*m || s.shadow.h != h+2*m
+	if !s.shadow.size(w+2*m, h+2*m) {
+		return
+	}
+	x, y := s.at.left-int32(m), s.at.top-int32(m)
+	if fresh {
+		castShadow(s.shadow.pix, w, h, m, windowEdge*s.scale, shadowDown*s.scale, 0.42)
+		s.shadow.show(s.shade, x, y, nil)
+	}
+	win("SetWindowPos", s.shade, s.w, uintptr(x), uintptr(y), 0, 0, 0x51) // Right behind, without focus.
+}
+
+// pull follows the pointer while the window is moved or resized.
+func (s *studio) pull() {
+	var p [2]int32
+	win("GetCursorPos", uintptr(unsafe.Pointer(&p)))
+	if s.drag == 2 {
+		w, h := s.at.right-s.at.left, s.at.bottom-s.at.top
+		if s.zoomed {
+			if y := p[1] - s.at.top; math.Abs(float64(float32(y)-s.grab[1]*s.scale)) < 8*float64(s.scale) {
+				return
+			}
+			// Pulled off the top, it returns to its size under the pointer.
+			s.zoomed = false
+			small := s.before.right - s.before.left
+			s.grab[0] *= float32(small) / float32(w)
+			w, h = small, s.before.bottom-s.before.top
+		}
+		x, y := p[0]-int32(s.grab[0]*s.scale), p[1]-int32(s.grab[1]*s.scale)
+		s.move(rect{x, y, x + w, y + h})
+		return
+	}
+	dx, dy := p[0]-int32(s.grab[0]), p[1]-int32(s.grab[1])
+	r, w, h := s.from, int32(leastWide*s.scale), int32(leastTall*s.scale)
+	switch s.drag {
+	case 10, 13, 16:
+		r.left = min(r.left+dx, r.right-w)
+	case 11, 14, 17:
+		r.right = max(r.right+dx, r.left+w)
+	}
+	switch s.drag {
+	case 12, 13, 14:
+		r.top = min(r.top+dy, r.bottom-h)
+	case 15, 16, 17:
+		r.bottom = max(r.bottom+dy, r.top+h)
+	}
+	if r != s.at {
+		s.move(r)
+	}
+}
+
+// drop ends a move. Like other windows, it fills the screen from the top edge and
+// half of it from a side.
+func (s *studio) drop() {
+	moved := s.drag == 2 && s.at != s.from
+	s.drag = 0
+	if !moved || s.zoomed {
+		return
+	}
+	var p [2]int32
+	win("GetCursorPos", uintptr(unsafe.Pointer(&p)))
+	m := monitorInfo{size: 40}
+	win("GetMonitorInfoW", win("MonitorFromPoint", uintptr(uint32(p[0]))|uintptr(uint32(p[1]))<<32, 2), uintptr(unsafe.Pointer(&m)))
+	half := m.work
+	middle := (half.left + half.right) / 2
+	switch {
+	case p[1] <= m.area.top+1:
+		s.zoomed, s.before = true, s.from
+		s.move(m.work)
+	case p[0] <= m.area.left+1 && float32(middle-half.left) >= leastWide*s.scale:
+		half.right = middle
+		s.move(half)
+	case p[0] >= m.area.right-2 && float32(half.right-middle) >= leastWide*s.scale:
+		half.left = middle
+		s.move(half)
+	}
 }
 
 // speak passes the focused control or a message to screen readers.
@@ -437,7 +602,8 @@ func (s *studio) rescale(dpi int) {
 	s.canvas = canvas{}
 }
 
-const windowStyle = 0x02cf0000 // Resizable, with a system menu for Alt+Space and snapping.
+// No caption and no border: Windows has nothing of its own to paint here.
+const windowStyle = 0x820b0000 // A popup with a system menu, minimize and maximize.
 
 func point(b uintptr) (float32, float32) {
 	return float32(int16(b)) / window.scale, float32(int16(b>>16)) / window.scale
@@ -446,7 +612,7 @@ func pressed(key uintptr) bool { return win("GetKeyState", key)&0x8000 != 0 }
 
 // edge finds the resize border under a point, or 0.
 func (s *studio) edge(x, y, w, h int32) uintptr {
-	if s.full || win("IsZoomed", s.w) != 0 {
+	if s.full || s.zoomed {
 		return 0
 	}
 	n := int32(6 * s.scale)
@@ -467,60 +633,61 @@ func (s *studio) edge(x, y, w, h int32) uintptr {
 	return 0
 }
 
+func (s *studio) edgeUnder() uintptr {
+	var p [2]int32
+	win("GetCursorPos", uintptr(unsafe.Pointer(&p)))
+	return s.edge(p[0]-s.at.left, p[1]-s.at.top, s.at.right-s.at.left, s.at.bottom-s.at.top)
+}
+
 func studioProc(w, msg, a, b uintptr) uintptr {
 	s := window
-	if s == nil || s.app == nil || s.w == 0 && msg != 0x83 {
+	if s == nil || s.app == nil || s.w == 0 {
 		return win("DefWindowProcW", w, msg, a, b)
 	}
 	u := s.app.ui
 	switch msg {
-	case 0x83: // The whole window is ours. A maximized one must not cover the taskbar.
-		if a != 0 && !s.full && s.w != 0 && win("IsZoomed", w) != 0 {
-			*(*rect)(unsafe.Pointer(b)) = s.monitor().work
-		}
-		return 0
-	case 0x85:
-		return 0
-	case 0x86:
-		return win("DefWindowProcW", w, msg, a, ^uintptr(0)) // Do not repaint a frame.
 	case 0x14:
 		return 1
 	case 0x0f:
-		var p paintInfo
-		dc := win("BeginPaint", w, uintptr(unsafe.Pointer(&p)))
-		if s.canvas.picture != nil {
-			s.blit(dc, area{int(p.area.left), int(p.area.top), int(p.area.right), int(p.area.bottom)})
+		win("ValidateRect", w, 0) // Windows keeps the pixels it was given.
+		return 0
+	case 0x47: // Moved, resized, shown or minimized, perhaps by Windows.
+		if win("IsIconic", w) == 0 {
+			var r rect
+			win("GetWindowRect", w, uintptr(unsafe.Pointer(&r)))
+			if r != s.at && !s.drawing {
+				s.at = r
+				s.render()
+			}
 		}
-		win("EndPaint", w, uintptr(unsafe.Pointer(&p)))
-		return 0
-	case 5:
-		if a != 1 {
-			s.render()
-			s.wake()
+		if !s.drawing {
+			s.castShadow()
 		}
 		return 0
-	case 0x24:
-		p := (*[10]int32)(unsafe.Pointer(b))
-		p[6], p[7] = int32(leastWide*s.scale), int32(leastTall*s.scale)
-		return 0
+	case 0x18:
+		if a == 0 {
+			win("ShowWindow", s.shade, 0)
+		}
+	case 0x112: // Alt+Space menu and taskbar.
+		if c := a & 0xfff0; c == 0xf030 && !s.zoomed || c == 0xf120 && s.zoomed && win("IsIconic", w) == 0 {
+			s.window("zoom")
+			return 0
+		}
+	case 0x7e: // The screen's resolution changed.
+		if s.zoomed {
+			s.move(s.monitor().work)
+		}
 	case 0x2e0: // Moved to a screen with another scale.
 		s.rescale(int(a & 0xffff))
-		r := (*rect)(unsafe.Pointer(b))
-		win("SetWindowPos", w, 0, uintptr(r.left), uintptr(r.top), uintptr(r.right-r.left), uintptr(r.bottom-r.top), 0x14)
+		r := *(*rect)(unsafe.Pointer(b))
+		if s.drag == 2 {
+			var p [2]int32
+			win("GetCursorPos", uintptr(unsafe.Pointer(&p)))
+			x, y := p[0]-int32(s.grab[0]*s.scale), p[1]-int32(s.grab[1]*s.scale)
+			r = rect{x, y, x + r.right - r.left, y + r.bottom - r.top}
+		}
+		s.move(r)
 		return 0
-	case 0x84:
-		var r rect
-		win("GetWindowRect", w, uintptr(unsafe.Pointer(&r)))
-		x, y := int32(int16(b))-r.left, int32(int16(b>>16))-r.top
-		if e := s.edge(x, y, r.right-r.left, r.bottom-r.top); e != 0 {
-			return e
-		}
-		at := [2]int32{int32(int16(b)), int32(int16(b >> 16))}
-		win("ScreenToClient", w, uintptr(unsafe.Pointer(&at))) // A maximized window reaches past its content.
-		if !s.full && s.app.dragsWindow(float32(at[0])/s.scale, float32(at[1])/s.scale) {
-			return 2
-		}
-		return 1
 	case 0x20:
 		if b&0xffff == 1 {
 			kind := arrowCursor
@@ -531,6 +698,9 @@ func studioProc(w, msg, a, b uintptr) uintptr {
 			if p.large && u.springs["theater"] != nil && u.springs["theater"].goal == 0 {
 				win("SetCursor", 0)
 				return 1
+			}
+			if e := s.edgeUnder(); e != 0 {
+				kind = map[uintptr]int{10: 4, 11: 4, 12: 5, 15: 5, 13: 6, 17: 6, 14: 7, 16: 7}[e]
 			}
 			win("SetCursor", s.cursors[kind])
 			return 1
@@ -544,6 +714,10 @@ func studioProc(w, msg, a, b uintptr) uintptr {
 			}{size: 24, flags: 2, w: w}
 			win("TrackMouseEvent", uintptr(unsafe.Pointer(&track)))
 			s.tracking = true
+		}
+		if s.drag != 0 {
+			s.pull()
+			return 0
 		}
 		x, y := point(b)
 		u.move(x, y)
@@ -560,13 +734,38 @@ func studioProc(w, msg, a, b uintptr) uintptr {
 		u.leave()
 		s.wake()
 		return 0
-	case 0x201:
+	case 0x201, 0x203:
 		win("SetCapture", w)
 		x, y := point(b)
+		e := s.edgeUnder()
+		if e == 0 && !s.full && s.app.dragsWindow(x, y) {
+			if msg == 0x203 {
+				s.window("zoom")
+				return 0
+			}
+			e = 2
+		}
+		if e != 0 {
+			var p [2]int32
+			win("GetCursorPos", uintptr(unsafe.Pointer(&p)))
+			s.drag, s.from, s.grab = e, s.at, [2]float32{float32(p[0]), float32(p[1])}
+			if e == 2 {
+				s.grab = [2]float32{x, y}
+			}
+			return 0
+		}
 		u.down(x, y)
 		s.wake()
 		return 0
+	case 0x215: // Something else took the pointer.
+		s.drag = 0
+		return 0
 	case 0x202:
+		if s.drag != 0 {
+			s.drop()
+			win("ReleaseCapture")
+			return 0
+		}
 		x, y := point(b)
 		win("ReleaseCapture")
 		u.up(x, y)
@@ -694,12 +893,12 @@ func nativeStudio() {
 	s := &studio{in: json.NewDecoder(os.Stdin), out: json.NewEncoder(os.Stdout), wakeUp: make(chan bool, 1), goOn: make(chan bool, 1), scale: float32(dpi) / 96}
 	window = s
 	s.app = newApp(s, s.scale)
-	for i, id := range []uintptr{32512, 32649, 32513, 32644} {
+	for i, id := range []uintptr{32512, 32649, 32513, 32644, 32644, 32645, 32642, 32643} {
 		s.cursors[i] = win("LoadCursorW", 0, id)
 	}
 	instance := sys("GetModuleHandleW", 0)
 	name := wide(panelClass)
-	wc := &winClass{instance: instance, proc: syscall.NewCallback(studioProc), cursor: s.cursors[0], name: uintptr(unsafe.Pointer(name)), icon: ownIcon(256), small: ownIcon(32)}
+	wc := &winClass{instance: instance, proc: syscall.NewCallback(studioProc), cursor: s.cursors[0], name: uintptr(unsafe.Pointer(name)), icon: ownIcon(256), small: ownIcon(32), style: 8} // Double-clicks.
 	wc.size = uint32(unsafe.Sizeof(*wc))
 	if win("RegisterClassExW", uintptr(unsafe.Pointer(wc))) == 0 {
 		panic("Windows refused the window class")
@@ -709,19 +908,17 @@ func nativeStudio() {
 		width, height = min(width, wide_-16), min(height, tall-16)
 	}
 	x, y := int(work.left)+max((wide_-width)/2, 0), int(work.top)+max((tall-height)/2, 0)
-	w := win("CreateWindowExW", 0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide("Replay150 Studio"))), windowStyle, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0, 0, instance, 0)
+	s.at = rect{int32(x), int32(y), int32(x + width), int32(y + height)}
+	w := win("CreateWindowExW", 0xc0000, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide("Replay150 Studio"))), windowStyle, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0, 0, instance, 0)
 	if w == 0 {
 		panic("Windows could not create the window")
 	}
 	s.w = w
 	s.proxy = win("CreateWindowExW", 0, uintptr(unsafe.Pointer(wide("STATIC"))), uintptr(unsafe.Pointer(wide("Replay150 Studio"))), 0x50000000, 0, 0, 0, 0, w, 0, instance, 0)
-	on, round, margins := int32(1), int32(2), [4]int32{0, 0, 1, 0}
-	compositor("DwmSetWindowAttribute", w, 20, uintptr(unsafe.Pointer(&on)), 4)
-	compositor("DwmSetWindowAttribute", w, 33, uintptr(unsafe.Pointer(&round)), 4)   // Rounded by Windows 11.
-	compositor("DwmExtendFrameIntoClientArea", w, uintptr(unsafe.Pointer(&margins))) // Keeps the window's shadow.
+	// Layered, see-through to the mouse, not in the taskbar and never active.
+	s.shade = win("CreateWindowExW", 0x080800a0, uintptr(unsafe.Pointer(wide("STATIC"))), 0, 0x80000000, 0, 0, 0, 0, 0, 0, instance, 0)
 	s.stillness()
 	go s.pace()
-	win("SetWindowPos", w, 0, 0, 0, 0, 0, 0x37) // Apply the frameless size.
 	s.render()
 	win("SetTimer", w, 1, 1000, 0)
 	win("ShowWindow", w, 5)

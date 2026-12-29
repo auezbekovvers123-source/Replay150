@@ -1,4 +1,4 @@
-Replay150 Studio 0.2.18 Preview | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
+Replay150 Studio 0.2.19 Preview | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
 
 Quit any previous Replay150 from its tray icon before updating.
 Run Replay150-Setup.exe and confirm installation once. Free Alt+F10 if
@@ -7,7 +7,7 @@ This beta is unsigned.
 The installer writes to %LOCALAPPDATA%\Replay150 and registers Replay150
 under your Windows account's Run key.
 
-Studio 0.2.18
+Studio 0.2.19
 Open Games to give a game its own video settings. Default follows Settings.
 In Clips, click a replay to play it. Right-click it for more choices.
 The scissors trim a clip and save a copy. If a clip cannot play, open it
