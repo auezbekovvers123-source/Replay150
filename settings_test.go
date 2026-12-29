@@ -68,7 +68,7 @@ func TestSilent60(t *testing.T) {
 	}
 	b, e := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=codec_type,r_frame_rate,duration", p).Output()
 	t.Log(string(b))
-	if e != nil || strings.Contains(string(b), "audio") || !strings.Contains(string(b), "duration=15.000000") || !strings.Contains(string(b), "60/1") {
+	if e != nil || strings.Contains(string(b), "audio") || !strings.Contains(string(b), "duration=15.983333") || !strings.Contains(string(b), "60/1") {
 		t.Fatal(e)
 	}
 }

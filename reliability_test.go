@@ -59,7 +59,8 @@ func TestResumeQueue(t *testing.T) {
 	}
 	close(jobs)
 	go saveWorker(jobs, done)
-	for _, want := range []float64{6, 12, 15} {
+	for _, whole := range []float64{6, 12, 15} {
+		want := whole + 29./30 // The newest second, up to its last complete picture.
 		res := <-done
 		if res.err != nil {
 			t.Fatal(res.err)
@@ -72,7 +73,7 @@ func TestResumeQueue(t *testing.T) {
 		}
 		for _, v := range times {
 			x, e := strconv.ParseFloat(v, 64)
-			if e != nil || x < want-.25 || x > want+.25 {
+			if e != nil || x < want-.05 || x > want+.05 {
 				t.Fatal(v)
 			}
 		}
