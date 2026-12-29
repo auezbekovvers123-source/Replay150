@@ -102,3 +102,55 @@ func screenStretch(hwnd uintptr) [2]int {
 	}
 	return [2]int{}
 }
+
+// deskFor finds the display that a fullscreen game covers, as the graphics card
+// numbers it. Otherwise the text says why the whole screen cannot be used.
+func deskFor(hwnd uintptr) (desk, string) {
+	var r [4]int32
+	user.NewProc("GetWindowRect").Call(hwnd, uintptr(unsafe.Pointer(&r)))
+	v := viewOf(hwnd)
+	if v.area[2] <= v.area[0] || r[0] > v.area[0] || r[1] > v.area[1] || r[2] < v.area[2] || r[3] < v.area[3] {
+		return desk{}, "Waiting for the game to be fullscreen"
+	}
+	var factory uintptr
+	iid := syscall.GUID{Data1: 0x770aae78, Data2: 0xf26f, Data3: 0x4dba, Data4: [8]byte{0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87}}
+	if hr, _, _ := syscall.NewLazyDLL("dxgi.dll").NewProc("CreateDXGIFactory1").Call(uintptr(unsafe.Pointer(&iid)), uintptr(unsafe.Pointer(&factory))); int32(hr) < 0 {
+		return desk{}, "Windows did not list its graphics cards"
+	}
+	defer com(factory, 2)
+	for i := 0; i < 32; i++ {
+		var card uintptr
+		if int32(com(factory, 12, uintptr(i), uintptr(unsafe.Pointer(&card)))) < 0 {
+			break
+		}
+		for n := 0; n < 32; n++ {
+			var output uintptr
+			if int32(com(card, 7, uintptr(n), uintptr(unsafe.Pointer(&output)))) < 0 {
+				break
+			}
+			var d struct {
+				Name           [32]uint16
+				Area           [4]int32
+				Attached, Turn uint32
+				Monitor        uintptr
+			}
+			hr := com(output, 7, uintptr(unsafe.Pointer(&d)))
+			com(output, 2)
+			if int32(hr) < 0 || d.Monitor != v.display {
+				continue
+			}
+			var about struct {
+				Name                       [128]uint16
+				IDs                        [4]uint32
+				VRAM, System, Shared, LUID uint64
+				Flags                      uint32
+				Pad                        [64]byte
+			}
+			com(card, 10, uintptr(unsafe.Pointer(&about)))
+			com(card, 2)
+			return desk{on: true, adapter: i, output: n, vendor: about.IDs[0]}, ""
+		}
+		com(card, 2)
+	}
+	return desk{}, "Windows did not say which graphics card drives this screen"
+}

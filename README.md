@@ -1,4 +1,4 @@
-# Replay150 Studio 0.2.21 Preview
+# Replay150 Studio 0.2.22 Preview
 
 Save the last 2 minutes and 30 seconds of gameplay as an MP4.
 
@@ -38,7 +38,9 @@ While a game records, the check that decodes a few sample pictures backs off fro
 
 **Does it work on this PC?** Choose **Settings → Recording → Recording check**, then play for 20 seconds. Studio tells you whether picture and sound were recorded, whether they line up, and gives an estimate of what recording costs your game.
 
-**Leaving the game for a moment** no longer breaks the replay. Recording of the game window and the chosen sound continues for up to about three seconds, then stops. It stops at once when you pause or minimize the game.
+**Does your game feel slower while recording?** Try **Settings → Recording → Capture → Whole screen (beta)**. By default Windows hands over the game's own window. Whole screen reads the finished picture of your display instead, which can lower input lag. The effect depends on your PC and has not been measured. It needs a fullscreen game on a screen connected to the graphics card that encodes. Otherwise Replay150 records the window as before. It records everything shown on top of the game, such as notifications and overlays. Recording stops when the game loses focus, usually within a second, and the last two seconds are thrown away so your desktop stays out of the replay. Nothing is injected into the game with either method.
+
+**Leaving the game for a moment** no longer breaks the replay. Recording of the game window and the chosen sound continues for up to about three seconds, then stops. It stops at once when you pause or minimize the game, or when you use Whole screen.
 
 Closing Studio leaves the tray recorder running. No drawing or playback runs in the recorder.
 

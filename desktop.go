@@ -34,6 +34,7 @@ type panelState struct {
 	Check                                      *checkReport        `json:",omitempty"`
 	Update                                     updateState
 	Resume                                     string `json:",omitempty"` // Where Studio was before an update.
+	Grab                                       string `json:",omitempty"` // How whole-screen capture is doing.
 	Stretched                                  bool   // The game's screen is stretched now.
 }
 
@@ -104,14 +105,14 @@ func (q panelRequest) trim(dir string) error {
 }
 
 func nativeFields(c *settings) []*int {
-	return append(c.fields(), &c.Codec, &c.Source, &c.Mic, &c.BufferMB, &c.Notice, &c.SaveKey, &c.GameKey, &c.Adaptive, &c.SaveSound, &c.Shape)
+	return append(c.fields(), &c.Codec, &c.Source, &c.Mic, &c.BufferMB, &c.Notice, &c.SaveKey, &c.GameKey, &c.Adaptive, &c.SaveSound, &c.Shape, &c.Grab)
 }
 func nativeChoices(i int) []int {
 	if i < len(choices) {
 		return choices[i]
 	}
 	switch i {
-	case 7, 8, 9, 14:
+	case 7, 8, 9, 14, 17:
 		return []int{0, 1}
 	case 15:
 		return []int{0, 1, 2, 3, 4}
@@ -149,6 +150,8 @@ func nativeOption(i, v int) string {
 		return soundNames[v]
 	case 16:
 		return []string{"Original", "Stretch to 16:9", "Stretch to 16:10", "Automatic"}[v]
+	case 17:
+		return []string{"Game window", "Whole screen (beta)"}[v]
 	case 13:
 		return fmt.Sprintf("Ctrl + Alt + F%d", v)
 	}

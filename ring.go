@@ -132,6 +132,22 @@ func (r *ring) read(src io.Reader) error {
 		}
 	}
 }
+// forget drops the newest seconds of a recording that has stopped. A later one
+// continues where the rest ends.
+func (r *ring) forget(seconds int) {
+	r.Lock()
+	defer r.Unlock()
+	r.open = nil
+	for ; seconds > 0 && len(r.chunks) > 0; seconds-- {
+		n := len(r.chunks) - 1
+		r.size -= len(r.chunks[n])
+		r.allocated -= cap(r.chunks[n])
+		r.chunks[n] = nil
+		r.chunks = r.chunks[:n]
+		r.completed--
+	}
+}
+
 func (r *ring) save(path string, command func(...string) *exec.Cmd) error {
 	return r.snapshot(path, command)()
 }

@@ -177,6 +177,7 @@ type session struct {
 	reason              string
 	begun               time.Time
 	screen              [2]int // Shape of the stretched screen this was started for.
+	desk                desk
 }
 
 // end records why this capture stopped. The first reason is the real one.
@@ -201,13 +202,13 @@ func (s *session) ended() string {
 
 func begin(hwnd uintptr, cfg settings, game string, history *ring) *session {
 	s := &session{done: make(chan bool), muted: make(chan bool, 2), begun: time.Now()}
-	s.game, s.screen = game, cfg.screen
+	s.game, s.screen, s.desk = game, cfg.screen, cfg.desk
 	s.display = displayFor(hwnd)
 	s.ceiling = cfg.FPS
 	s.encoder = cfg.Encoder
 	if cfg.Height == 0 {
 		s.dimensions = windowSize(hwnd)
-		if cfg.stretch()[0] != 0 {
+		if cfg.stretch()[0] != 0 && !cfg.desk.on {
 			cfg.Height = capturedHeight(hwnd)
 		}
 	}
@@ -455,6 +456,10 @@ func ready() {
 	var screenSure bool
 	var unsettled int
 	var look glance
+	// Whole-screen capture, when chosen and possible.
+	var grab, plannedGrab desk
+	var grabNote string
+	refused := map[string]int{} // Failed starts by game. After three its window is captured.
 	queue := func(a *session, sample bool) (saved string) {
 		if pending >= cap(jobs) {
 			tell("Replay queue full", "Three saves in progress. Try again shortly.", failedTone())
@@ -583,6 +588,8 @@ func ready() {
 		}
 		cancelTest("Test cancelled after recording settings changed")
 		recent = nil
+		clear(refused)
+		screenView, grab, grabNote = view{}, desk{}, ""
 		stop()
 		plannedGame = ""
 		encoders = encoderPlan(cfg)
@@ -808,6 +815,12 @@ func ready() {
 			result.Effective = cfg
 			result.Testing = test != nil
 			result.Check, result.Update, result.Stretched = report, updates.look(), screen[0] != 0
+			if cfg.Grab == 1 {
+				result.Grab = grabNote
+				if s != nil && s.desk.on {
+					result.Grab = "Recording the whole screen now"
+				}
+			}
 			if result.Resume = place; place != "" {
 				place = "" // Told once.
 			}
@@ -871,7 +884,7 @@ func ready() {
 						game = path
 						lastGame = filepath.Base(path)
 						look.back()
-					} else if look.away(s != nil, s != nil && onScreen(target)) {
+					} else if look.away(s != nil && !s.desk.on, s != nil && onScreen(target)) {
 						h, game = target, s.game
 					}
 				}
@@ -883,29 +896,47 @@ func ready() {
 				unplugged = battery(unplugged)
 			}
 			selected := profiles.effective(game, cfg)
-			if game != "" && game != plannedGame {
-				encoders = encoderPlan(selected)
-				index = 0
-				plannedGame = game
-			}
 			effective := selected
 			effective.FPS = batteryFPS(selected.FPS, cfg.BatterySaver, unplugged)
 			if h != 0 {
 				if now := viewOf(h); now != screenView || !screenSure && time.Since(screenRead) > 3*time.Second {
 					screenSure = now == screenView
 					screen, screenView, screenRead = screenStretch(h), now, time.Now()
+					if cfg.Grab == 1 {
+						grab, grabNote = deskFor(h)
+					}
 				}
+				if cfg.Grab == 1 && grab.on && refused[game] >= 3 {
+					grab, grabNote = desk{}, "Windows refused the whole screen for this game, so its window is recorded"
+				}
+				if game != plannedGame || grab != plannedGrab {
+					encoders = encoderPlan(selected)
+					if grab.on {
+						if own := deskEncoders(encoders, grab.vendor); len(own) > 0 {
+							encoders = own
+						} else {
+							grab, grabNote = desk{}, "The screen is connected to another graphics card than the encoder"
+						}
+					}
+					index = 0
+					plannedGame, plannedGrab = game, grab
+				}
+				effective.desk = grab
 			}
 			if selected.Shape == autoShape {
 				effective.screen = screen
 			}
-			restart := s != nil && h != 0 && (resumed || s.screen != effective.screen || s.ceiling != effective.FPS || displayFor(h) != s.display)
+			var leaving *ring
+			restart := s != nil && h != 0 && (resumed || s.screen != effective.screen || s.desk != effective.desk || s.ceiling != effective.FPS || displayFor(h) != s.display)
 			if restart {
 				logEvent("capture restarted after timing, display or power change")
 				cancelTest("Test cancelled after capture change")
 			}
 			if restart || h != target || (s != nil && (game != s.game || selected.Height == 0 && windowSize(h) != s.dimensions)) {
 				attempts = 0
+				if s != nil && s.desk.on && h != target { // The newest seconds can show what came after the game.
+					leaving = s.ring
+				}
 				if s != nil {
 					if s.buffered() > 0 && (recent == nil || s.verified) {
 						recent = s
@@ -916,6 +947,9 @@ func ready() {
 					}
 				}
 				stop()
+				if leaving != nil {
+					leaving.forget(2)
+				}
 				target = h
 				failed = 0
 			}
@@ -927,7 +961,7 @@ func ready() {
 				failed = 0
 			}
 			// A returning game often switches the screen a moment after its window appears.
-			if h != 0 && s == nil && recent != nil && recent.game == game && recent.screen != effective.screen && unsettled < 3 {
+			if h != 0 && s == nil && recent != nil && recent.game == game && (recent.screen != effective.screen || recent.desk != effective.desk) && unsettled < 3 {
 				unsettled++
 				screenView = view{}
 				continue
@@ -936,7 +970,7 @@ func ready() {
 			if h != 0 && s == nil && failed != h {
 				started = time.Now()
 				var history *ring
-				if recent != nil && recent.game == game && recent.encoder == encoders[index] && recent.screen == effective.screen && (selected.Height != 0 || recent.dimensions == windowSize(h)) {
+				if recent != nil && recent.game == game && recent.encoder == encoders[index] && recent.screen == effective.screen && recent.desk == effective.desk && (selected.Height != 0 || recent.dimensions == windowSize(h)) {
 					history = recent.ring
 				}
 				// Keep a previous same-game save option while a replacement encoder starts.
@@ -945,7 +979,7 @@ func ready() {
 				}
 				actual := effective
 				actual.Encoder = encoders[index]
-				writeLog("capture starting: %s, %s, encoder %s, height %d, %d FPS, %d Mbps, codec %d, audio %d kbps, source %d, mic %d, shape %d, screen %v, window %v", currentVersion, filepath.Base(game), captureName(actual.Encoder), actual.Height, actual.FPS, actual.Mbps, actual.Codec, actual.AudioKbps, actual.Source, actual.Mic, actual.Shape, actual.screen, windowSize(h))
+				writeLog("capture starting: %s, %s, encoder %s, height %d, %d FPS, %d Mbps, codec %d, audio %d kbps, source %d, mic %d, shape %d, screen %v, window %v, whole screen %v %s", currentVersion, filepath.Base(game), captureName(actual.Encoder), actual.Height, actual.FPS, actual.Mbps, actual.Codec, actual.AudioKbps, actual.Source, actual.Mic, actual.Shape, actual.screen, windowSize(h), actual.desk.on, grabNote)
 				s = begin(h, actual, game, history)
 			}
 			ok := false
@@ -982,6 +1016,17 @@ func ready() {
 					} else if !s.verified {
 						index = 0 // Every encoder failed, so start over rather than stay on the last one.
 					}
+					if s.desk.on && !s.verified {
+						refused[game]++
+						retry = time.Now().Add(time.Second) // Often the game is only just switching the screen.
+						if time.Since(started) > 15*time.Second {
+							refused[game] = 3 // It ran without a usable picture.
+						}
+						if refused[game] >= 3 {
+							failed, attempts = 0, 0
+							writeLog("whole screen refused, recording the game window instead")
+						}
+					}
 					if s.buffered() > 0 && (recent == nil || s.verified) {
 						recent = s
 						expires = time.Now().Add(30 * time.Second)
@@ -999,7 +1044,7 @@ func ready() {
 							s.kill("no video frames for 20 s")
 						}
 					}
-					if ok && !s.verified && time.Since(started) > 25*time.Second && index+1 < len(encoders) {
+					if ok && !s.verified && time.Since(started) > 25*time.Second && (index+1 < len(encoders) || s.desk.on) {
 						s.kill("no readable picture after 25 s")
 					}
 					if ok && !s.verified {
@@ -1036,6 +1081,9 @@ func ready() {
 							label = fmt.Sprintf("Game only | %s %d FPS", optionName(0, selected.Height), s.fps)
 						}
 						label += " | " + captureName(encoders[index])
+						if s.desk.on {
+							label += " | Whole screen"
+						}
 						prior := s.warning
 						if warning := s.monitor(effective, test != nil || pending > 0); warning != "" {
 							if prior != s.warning {
@@ -1177,6 +1225,14 @@ func ready() {
 		case <-save.ClickedCh:
 			requestSave()
 		case <-hot:
+			if s != nil && s.desk.on && s.buffered() > 0 {
+				if _, path := current(); path != s.game { // Something else is on the screen already.
+					recent, expires = s, time.Now().Add(30*time.Second)
+					stop()
+					recent.forget(2)
+					target = 0
+				}
+			}
 			a := s
 			if a == nil || a.buffered() == 0 || !a.verified && recent != nil {
 				a = recent

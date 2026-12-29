@@ -90,6 +90,12 @@ func (a *app) recordingPart(x float32, y *float32, w float32, section func(strin
 		shape.note = "Your game's screen is stretched. Automatic makes clips match it"
 	}
 	section("", []row{{id: "set/check", icon: "record", tint: 0xd9483fff, title: "Recording check", note: "Records your game for a few seconds and tells you if everything works", button: "Check…", off: len(a.state.Games) == 0 || a.state.Paused, click: a.checkRecording}}, "")
+	grab := a.pick(17, "monitor", 0x2f8fd8ff, "Capture", "Whole screen can lower input lag in fullscreen games")
+	foot := "Try Whole screen if a game feels slower while recording. It also records anything shown on top of the game, such as notifications."
+	if c.Grab == 1 && a.state.Grab != "" {
+		grab.note = a.state.Grab
+	}
+	section("Capture method", []row{grab}, foot)
 	section("Replay", []row{
 		a.pick(3, "timer", 0xe98a2eff, "Replay length", ""),
 		a.pick(0, "monitor", 0x3f82f7ff, "Resolution", ""),

@@ -20,9 +20,32 @@ type settings struct {
 	Height, FPS, Mbps, Seconds, AudioKbps, Cursor, Encoder, Codec, Source, Mic, Notice, SaveKey, GameKey int
 	Folder                                                                                               string
 	screen                                                                                               [2]int // Shape of a stretched screen, found when a capture starts.
+	desk                                                                                                 desk   // Set when a capture reads the whole screen.
+	Grab                                                                                                 int    // 0 captures the game window, 1 the whole screen.
 }
 
 const autoShape = 3
+
+// desk is the display that whole-screen capture reads, as its graphics card
+// numbers it. The zero value means the game's window is captured instead.
+type desk struct {
+	on              bool
+	adapter, output int
+	vendor          uint32
+}
+
+const nvidiaVendor, amdVendor = 0x10de, 0x1002
+
+// deskEncoders keeps the encoders on the card that owns the display. A picture
+// cannot cross to another card without a detour that costs more than it saves.
+func deskEncoders(plan []int, vendor uint32) (out []int) {
+	for _, e := range plan {
+		if e == 0 && vendor == nvidiaVendor || e != 0 && vendor == amdVendor {
+			out = append(out, e)
+		}
+	}
+	return
+}
 
 var defaults = settings{Height: 720, FPS: 30, Mbps: 4, Seconds: 150, AudioKbps: 128, Notice: 1, SaveSound: 1, Shape: autoShape, SaveKey: 10, GameKey: 9}
 var choices = [][]int{{540, 720, 900, 1080, 1440, 0}, {24, 30, 45, 60}, {2, 4, 6, 8, 12, 16, 20}, {15, 30, 60, 90, 120, 150, 180, 300}, {0, 96, 128, 192, 256}, {0, 1}, {0, 1, 2, 3}}
@@ -39,7 +62,7 @@ func (c settings) valid() bool {
 	if c.BufferMB != 0 && c.BufferMB != 128 && c.BufferMB != 256 && c.BufferMB != 512 && c.BufferMB != 1024 {
 		return false
 	}
-	if c.Look < 0 || c.Look > 2 || c.Shape < 0 || c.Shape > autoShape || c.SaveSound < 0 || c.SaveSound >= len(soundNames) || c.Adaptive < 0 || c.Adaptive > 1 || c.Codec < 0 || c.Codec > 1 || c.Source < 0 || c.Source > 1 || c.Mic < 0 || c.Mic > 1 || c.Notice < 0 || c.Notice > 2 || c.SaveKey == 4 || c.SaveKey < 1 || c.SaveKey > 12 || c.GameKey < 1 || c.GameKey > 12 {
+	if c.Look < 0 || c.Look > 2 || c.Grab < 0 || c.Grab > 1 || c.Shape < 0 || c.Shape > autoShape || c.SaveSound < 0 || c.SaveSound >= len(soundNames) || c.Adaptive < 0 || c.Adaptive > 1 || c.Codec < 0 || c.Codec > 1 || c.Source < 0 || c.Source > 1 || c.Mic < 0 || c.Mic > 1 || c.Notice < 0 || c.Notice > 2 || c.SaveKey == 4 || c.SaveKey < 1 || c.SaveKey > 12 || c.GameKey < 1 || c.GameKey > 12 {
 		return false
 	}
 	for i, v := range c.fields() {
@@ -156,10 +179,17 @@ func (c settings) args(hwnd uintptr, origin time.Time) []string {
 	if amd {
 		vendor = "0x1002"
 	}
-	if c.Encoder == radeon {
+	device := "d3d11va=gpu:,vendor_id=" + vendor
+	if c.desk.on {
+		device = fmt.Sprintf("d3d11va=gpu:%d", c.desk.adapter)
+		filter = fmt.Sprintf("ddagrab=output_idx=%d:framerate=%d:draw_mouse=%d,%s,%s", c.desk.output, c.FPS, c.Cursor, timing, c.deskSize())
+		if c.Encoder == compatibility {
+			filter += ",hwdownload,format=nv12"
+		}
+	} else if c.Encoder == radeon {
 		filter += ",scale_d3d11=format=nv12"
 	}
-	if c.Encoder == compatibility {
+	if c.Encoder == compatibility && !c.desk.on {
 		filter += ",hwdownload,format=bgra,format=nv12"
 	}
 	filter += "[v]"
@@ -167,7 +197,7 @@ func (c settings) args(hwnd uintptr, origin time.Time) []string {
 	if dual {
 		filter += ";[0:a]asplit=2[x][y];[x]pan=stereo|c0=c0|c1=c1[game];[y]pan=stereo|c0=c2|c1=c3[mic]"
 	}
-	a := []string{"-hide_banner", "-init_hw_device", "d3d11va=gpu:,vendor_id=" + vendor, "-filter_hw_device", "gpu", "-loglevel", "error", "-nostdin"}
+	a := []string{"-hide_banner", "-init_hw_device", device, "-filter_hw_device", "gpu", "-loglevel", "error", "-nostdin"}
 	if c.AudioKbps > 0 {
 		a = append(a, "-analyzeduration", "1", "-probesize", "32", "-f", "s16le", "-ar", "48000", "-ac", strconv.Itoa(2+2*c.Mic), "-i", "pipe:0")
 	}
@@ -205,6 +235,20 @@ func (c settings) args(hwnd uintptr, origin time.Time) []string {
 		a = append(a, "-no-scenecut", "1")
 	}
 	return append(a, "-pat_period", "9999", "-f", "mpegts", "pipe:1")
+}
+
+// deskSize scales the whole screen on the graphics card. The result is labeled as
+// what the card produces. Without that, players would read it as RGB.
+func (c settings) deskSize() string {
+	tall := "trunc(ih/2)*2"
+	if c.Height != 0 {
+		tall = strconv.Itoa(c.Height)
+	}
+	shape := "iw/ih"
+	if to := c.stretch(); to[0] != 0 {
+		shape = fmt.Sprintf("%d/%d", to[0], to[1])
+	}
+	return fmt.Sprintf("scale_d3d11=width=trunc(%s*%s/2)*2:height=%s:format=nv12,setparams=range=tv:colorspace=bt470bg:color_primaries=bt709:color_trc=iec61966-2-1", tall, shape, tall)
 }
 
 func (c settings) recording() settings {
