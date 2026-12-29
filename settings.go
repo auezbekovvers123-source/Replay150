@@ -11,7 +11,7 @@ import (
 type settings struct {
 	BatterySaver                                                                                         bool
 	SaveSound                                                                                            int // Tone after a save attempt.
-	Shape                                                                                                int // 0 keeps the captured shape. Others stretch to fill it.
+	Shape                                                                                                int // 0 keeps the captured shape, 3 follows the screen. Others stretch to fill it.
 	StorageGB                                                                                            int
 	Look                                                                                                 int // 0 dark, 1 light, 2 follows Windows.
 	Adaptive                                                                                             int // 0 keeps the selected frame rate.
@@ -19,9 +19,12 @@ type settings struct {
 	Updates                                                                                              bool
 	Height, FPS, Mbps, Seconds, AudioKbps, Cursor, Encoder, Codec, Source, Mic, Notice, SaveKey, GameKey int
 	Folder                                                                                               string
+	screen                                                                                               [2]int // Shape of a stretched screen, found when a capture starts.
 }
 
-var defaults = settings{Height: 720, FPS: 30, Mbps: 4, Seconds: 150, AudioKbps: 128, Notice: 1, SaveSound: 1, SaveKey: 10, GameKey: 9}
+const autoShape = 3
+
+var defaults = settings{Height: 720, FPS: 30, Mbps: 4, Seconds: 150, AudioKbps: 128, Notice: 1, SaveSound: 1, Shape: autoShape, SaveKey: 10, GameKey: 9}
 var choices = [][]int{{540, 720, 900, 1080, 1440, 0}, {24, 30, 45, 60}, {2, 4, 6, 8, 12, 16, 20}, {15, 30, 60, 90, 120, 150, 180, 300}, {0, 96, 128, 192, 256}, {0, 1}, {0, 1, 2, 3}}
 
 func (c *settings) fields() []*int {
@@ -36,7 +39,7 @@ func (c settings) valid() bool {
 	if c.BufferMB != 0 && c.BufferMB != 128 && c.BufferMB != 256 && c.BufferMB != 512 && c.BufferMB != 1024 {
 		return false
 	}
-	if c.Look < 0 || c.Look > 2 || c.Shape < 0 || c.Shape > 2 || c.SaveSound < 0 || c.SaveSound >= len(soundNames) || c.Adaptive < 0 || c.Adaptive > 1 || c.Codec < 0 || c.Codec > 1 || c.Source < 0 || c.Source > 1 || c.Mic < 0 || c.Mic > 1 || c.Notice < 0 || c.Notice > 2 || c.SaveKey == 4 || c.SaveKey < 1 || c.SaveKey > 12 || c.GameKey < 1 || c.GameKey > 12 {
+	if c.Look < 0 || c.Look > 2 || c.Shape < 0 || c.Shape > autoShape || c.SaveSound < 0 || c.SaveSound >= len(soundNames) || c.Adaptive < 0 || c.Adaptive > 1 || c.Codec < 0 || c.Codec > 1 || c.Source < 0 || c.Source > 1 || c.Mic < 0 || c.Mic > 1 || c.Notice < 0 || c.Notice > 2 || c.SaveKey == 4 || c.SaveKey < 1 || c.SaveKey > 12 || c.GameKey < 1 || c.GameKey > 12 {
 		return false
 	}
 	for i, v := range c.fields() {
@@ -81,6 +84,36 @@ func (c settings) store(path string) error {
 	}
 	return os.Rename(path+".tmp", path)
 }
+
+// stretch is the shape the picture is pulled to, or zero to keep it.
+func (c settings) stretch() [2]int {
+	switch c.Shape {
+	case 1:
+		return [2]int{16, 9}
+	case 2:
+		return [2]int{16, 10}
+	case autoShape:
+		return c.screen
+	}
+	return [2]int{}
+}
+
+// stretchedShape decides whether a display mode fills a panel of another shape.
+// scaling is Windows' own setting for the display. The result is the panel's shape.
+func stretchedShape(mode, panel [2]int, scaling uint32) [2]int {
+	const identity, centered, keepShape = 1, 2, 4
+	if mode[0] <= 0 || mode[1] <= 0 || panel[0] <= 0 || panel[1] <= 0 {
+		return [2]int{}
+	}
+	pull := float64(panel[0]*mode[1]) / float64(panel[1]*mode[0])
+	if pull > 0.98 && pull < 1.02 || scaling == centered || scaling == keepShape {
+		return [2]int{}
+	}
+	if scaling == identity && panel[0]*9 > panel[1]*17 {
+		return [2]int{} // Ultrawide screens usually add bars by themselves.
+	}
+	return panel
+}
 func (c settings) bytesPerSecond() int { return (c.Mbps*1000 + c.AudioKbps*(1+c.Mic)) * 125 }
 
 const (
@@ -107,10 +140,10 @@ func (c settings) args(hwnd uintptr, origin time.Time) []string {
 	if c.Height != 0 {
 		size = fmt.Sprintf(":width=%d:height=%d:resize_mode=scale_aspect", c.Height*16/9, c.Height)
 	}
-	if c.Shape != 0 && c.Height != 0 {
+	if to := c.stretch(); to[0] != 0 && c.Height != 0 {
 		// Players stretch 4:3 and similar modes on screen, but Windows captures
 		// the picture before that. Do the same stretch here, on the GPU.
-		wide := []int{0, 160, 144}[c.Shape] * c.Height / 90 / 2 * 2
+		wide := to[0] * c.Height / to[1] / 2 * 2
 		size = fmt.Sprintf(":width=%d:height=%d:resize_mode=scale", wide, c.Height)
 	}
 	timing := fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d", c.FPS)

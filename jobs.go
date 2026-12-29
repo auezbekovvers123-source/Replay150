@@ -41,20 +41,3 @@ func (r *ring) summary() string {
 	n, size, _, _ := r.stats()
 	return fmt.Sprintf("%ds buffered · %.1f MB", n, float64(size)/1e6)
 }
-
-const testSeconds = 10
-
-type clipTest struct {
-	deadline time.Time
-	history *ring
-	start int64
-}
-
-func (t *clipTest) progress(r *ring) int {
-	_, _, n, _ := r.stats()
-	if t.history == nil {
-		t.history, t.start = r, n
-	}
-	if r != t.history { return -1 }
-	return int(n-t.start)
-}

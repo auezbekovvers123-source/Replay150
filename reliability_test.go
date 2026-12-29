@@ -244,7 +244,7 @@ func TestShortClipPreservesBuffer(t *testing.T) {
 	synthetic(t, r, 6)
 	test := &clipTest{}
 	if test.progress(r) != 0 || test.progress(&ring{}) != -1 { t.Fatal("invalid start") }
-	synthetic(t, r, 13)
+	synthetic(t, r, 23)
 	before, _, _, _ := r.stats()
 	if test.progress(r) < testSeconds { t.Fatal("missing new segments") }
 	path := filepath.Join(t.TempDir(), "test.mp4")
@@ -252,7 +252,7 @@ func TestShortClipPreservesBuffer(t *testing.T) {
 	data, err := exec.Command("ffprobe","-v","error","-show_entries","format=duration","-of","csv=p=0",path).Output()
 	duration, parse := strconv.ParseFloat(strings.TrimSpace(string(data)),64)
 	after, _, _, _ := r.stats()
-	if err != nil || parse != nil || duration < 9.8 || duration > 10.2 || before != after || after <= testSeconds {
+	if err != nil || parse != nil || duration < 19.8 || duration > 20.2 || before != after || after <= testSeconds {
 		t.Fatal(before,after,duration,err,parse)
 	}
 }

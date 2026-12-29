@@ -1,4 +1,4 @@
-# Replay150 Studio 0.2.19 Preview
+# Replay150 Studio 0.2.20 Preview
 
 The Windows x64 build was cross-compiled on Linux. No Windows hardware measurements were collected.
 
@@ -6,7 +6,7 @@ The Windows x64 build was cross-compiled on Linux. No Windows hardware measureme
 
 Use Go, FFmpeg and ffprobe on Linux. Run from the source directory.
 
-    go test -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go profiles.go gallery.go library.go health.go sound.go player.go logfile.go player_test.go capture_start_test.go library_test.go studio_next_test.go maintenance.go maintenance_test.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_test.go bench_stats.go bench_stats_test.go desktop.go desktop_test.go sync_test.go status.go status_test.go canvas.go shape.go typeset.go icons_data.go ui.go controls.go app.go app_home.go app_clips.go app_player.go app_games.go app_settings.go app_test.go
+    go test -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go profiles.go gallery.go library.go health.go sound.go player.go reel.go logfile.go player_test.go capture_start_test.go library_test.go studio_next_test.go maintenance.go maintenance_test.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_state.go update_test.go bench_stats.go bench_stats_test.go desktop.go desktop_test.go sync_test.go status.go status_test.go canvas.go shape.go typeset.go icons_data.go ui.go controls.go app.go app_home.go app_clips.go app_player.go app_games.go app_settings.go app_check.go check.go check_test.go app_test.go
 
 Tests cover settings, encoder argument generation, audio clock catch-up, silent 60 FPS MP4, stale settings, header-only input, three queued saves, and 7,200 accelerated segment insertions. Synthetic clips use software encoding for testing. The shipping recording path remains hardware-only.
 
@@ -22,7 +22,7 @@ Tests cover settings, encoder argument generation, audio clock catch-up, silent 
 7. With a remembered game focused, move between monitors and resume from sleep. Verify fresh footage, successful playback and separate microphone audio after reconnecting USB headphones. Check that static menus do not restart FFmpeg.
 8. Test Settings > General with a disposable clip folder. Check that cleanup is off by default, confirmation can be cancelled, and unrelated files, earlier clips and trims stay untouched. Inspect the exported JSON for private information. Unplug and reconnect at 60 FPS with battery saver on, then off.
 
-## 0.2.19 Studio checks
+## 0.2.20 Studio checks
 
 - Register two games. Set Source and 60 FPS on one, leave the other global. Restart, verify inheritance, change the inactive profile and confirm the active buffer survives. Check game switching and reset.
 - At 100%, 125% and 150% Windows scaling, navigate by keyboard. Check a large library, rapid scrolling, deletion during preview, changing folders and closing Studio during decoding.
@@ -31,7 +31,13 @@ Tests cover settings, encoder argument generation, audio clock catch-up, silent 
 - Save in two games and check the game, length and filter. Rename, favorite and delete a clip, including one that is playing. Restore it from the Recycle Bin and confirm its title returns.
 - Trim with both handles, by mouse and by keyboard. Play the selection, save it and check the copy.
 - Save a clip with clear gunshots. The muzzle flash and the shot should line up. Save again after switching away from the game and back.
-- In a stretched resolution, set Picture shape to match the screen. Circles in the game should look the same in the saved clip.
+- Play a long clip and drag the position quickly. The picture must follow at once and the window must never freeze. Let go, then listen: sound must match the new place.
+- Move the pointer across clips on the Clips page while a game runs. Compare its frame times. Nothing may keep decoding after leaving the page.
+- Select several clips and delete them, with one of them open in another program. That one must stay and be reported.
+- Run the recording check in a normal game, with the game muted, on the desktop only, and with a wrong encoder. Compare its FPS estimate with an in-game counter, recording on and paused.
+- Update from Studio. Stop the download once, then finish it. Studio must reopen on the same page.
+- With Picture shape on Automatic, play in stretched 4:3, in 4:3 with black bars and at the native resolution. Alt+Tab out and back: the replay must not be lost.
+- In a stretched resolution, also try each fixed Picture shape. Circles in the game should look the same in the saved clip.
 - Install fresh. Studio should open on the game picker, list a running game within two seconds and move to Home after adding it.
 - In fullscreen, save, save with no buffer and add or remove a game with the shortcut. The game must keep focus every time and the tones must differ.
 - With a small cleanup limit in a disposable folder, favorite the oldest managed clip and confirm later saves keep it.
@@ -54,8 +60,8 @@ Installer SHA-256 — `HASH`
 The hash detects a corrupt download. The release and installer share a
 GitHub trust boundary. The hash does not authenticate the publisher.
 
-On Windows, disable Start at sign-in and choose Check for updates. Cancel
-at the restart prompt and verify recording continues. Repeat, save a replay
+On Windows, disable Start at sign-in and choose Check for updates. Choose
+Later when it is ready and verify recording continues. Repeat, save a replay
 and accept. Check the queued clip, settings, startup preference and version
 after relaunch. Repeat with startup enabled and with an active trim.
 

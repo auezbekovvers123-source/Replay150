@@ -1,11 +1,11 @@
 package main
 
 import (
-	"encoding/json"
-	"github.com/getlantern/systray"
-	"io"
 	"os"
+	"strings"
 	"time"
+
+	"github.com/getlantern/systray"
 )
 
 func cleanUpdates() {
@@ -17,52 +17,29 @@ func cleanUpdates() {
 	}
 }
 
-func checkUpdates(manual bool, item *systray.MenuItem, ready chan<- string) {
-	if manual {
-		item.Disable()
-		item.SetTitle("Checking GitHub...")
-		defer func() { item.SetTitle("Check for updates..."); item.Enable() }()
+// checkUpdates runs in the background. Only the daily check needs a notification,
+// because Studio shows the answer to everything else.
+func checkUpdates(u *updater, asked bool) {
+	if !u.begin("checking", asked) {
+		return
 	}
-	body, err := fetch("https://api.github.com/repos/"+repository+"/releases?per_page=30", 15*time.Second)
-	var releases []releaseInfo
-	if err == nil {
-		defer body.Close()
-		err = json.NewDecoder(io.LimitReader(body, 4<<20)).Decode(&releases)
+	if tag := u.check(); tag != "" && !asked {
+		systray.Notify("Replay150 "+strings.TrimPrefix(tag, "v")+" is available", "Open Studio to install it.", true)
 	}
+}
+
+// Studio reopens after an update on the page it was closed on.
+func rememberPlace(place string) { os.WriteFile(join(home, "reopen.txt"), []byte(place), 0600) }
+func takePlace() string {
+	path := join(home, "reopen.txt")
+	info, err := os.Stat(path)
 	if err != nil {
-		if manual {
-			ask("Could not check GitHub for updates. "+err.Error(), 16)
-		}
-		return
+		return ""
 	}
-	best := releaseInfo{Tag: currentVersion}
-	for _, r := range releases {
-		if !r.Draft && later(r.Tag, best.Tag) {
-			best = r
-		}
+	b, _ := os.ReadFile(path)
+	os.Remove(path)
+	if time.Since(info.ModTime()) > 10*time.Minute || len(b) > 100 {
+		return "" // From an update that never finished.
 	}
-	if best.Tag == currentVersion {
-		if manual {
-			ask("Replay150 "+currentVersion+" is up to date.", 64)
-		}
-		return
-	}
-	if !manual {
-		systray.Notify("Replay150 "+best.Tag+" available", "Choose Check for updates in the tray to install.", true)
-		return
-	}
-	if !ask("Download Replay150 "+best.Tag+" from GitHub? You can keep playing during the download.", 36) {
-		return
-	}
-	item.SetTitle("Downloading " + best.Tag + "...")
-	path, err := download(best, join(home, "UpdateCache"))
-	if err != nil {
-		ask(err.Error(), 16)
-		return
-	}
-	if !ask("Install "+best.Tag+" and restart Replay150 now?\n\nUnsaved replay history will be cleared. Settings, saved clips and sign-in preferences stay unchanged.", 0x124) {
-		os.Remove(path)
-		return
-	}
-	ready <- path
+	return string(b)
 }

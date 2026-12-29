@@ -167,3 +167,66 @@ func TestPlayerSilentAndDamagedClips(t *testing.T) {
 	p.open(bad, 160, 90)
 	waitFor(t, "damaged clip", func() bool { s, _, _, _ := p.status(); return s == playFailed && p.failure() != nil })
 }
+
+// A jump returns at once. Closing the old decoder happens in the background.
+func TestSeekNeverBlocks(t *testing.T) {
+	path := testClip(t, "-f", "lavfi", "-i", "testsrc=s=1280x720:r=60:d=6", "-f", "lavfi", "-i", "sine=d=6", "-c:v", "libx264", "-preset", "ultrafast", "-g", "60", "-c:a", "aac")
+	var out *fakeSpeaker
+	p, _ := testPlayer(t, &out)
+	open := p.sound
+	p.sound = func() (speaker, error) { time.Sleep(60 * time.Millisecond); return open() } // A slow device.
+	p.open(path, 640, 360)
+	waitFor(t, "first picture", p.ready)
+	var worst time.Duration
+	for i := 0; i < 8; i++ {
+		start := time.Now()
+		p.seek(float64(i % 5))
+		worst = max(worst, time.Since(start))
+		waitFor(t, "picture", func() bool { return p.look(func([]byte, int, int) {}) })
+		time.Sleep(30 * time.Millisecond)
+	}
+	if worst > 30*time.Millisecond {
+		t.Fatal("seek held up the window for", worst)
+	}
+	t.Log("longest seek call:", worst)
+	p.close()
+	if os.Remove(path) != nil {
+		t.Fatal("clip still open")
+	}
+}
+
+func TestReel(t *testing.T) {
+	path := testClip(t, "-f", "lavfi", "-i", "color=red:s=640x360:r=30:d=10", "-f", "lavfi", "-i", "color=blue:s=640x360:r=30:d=10", "-filter_complex", "[0][1]concat", "-c:v", "libx264", "-preset", "ultrafast", "-g", "30")
+	command := func(ctx context.Context, args ...string) *exec.Cmd { return exec.CommandContext(ctx, "ffmpeg", args...) }
+	for _, length := range []float64{20, 0} {
+		r := readReel(thumbnailKey{path: path}, length, command, func() {})
+		waitFor(t, "reel", r.whole)
+		if len(r.shots) < 19 || r.count != 20 {
+			t.Fatal(len(r.shots), r.count)
+		}
+		p := newPicture(500, 281)
+		for at, blue := range map[float64]bool{0: false, 4: false, 12: true, 25: true} {
+			r.draw(r.at(at), p)
+			q := p.pix[(140*500+250)*4:]
+			if blue != (q[0] > 200 && q[2] < 60) || blue == (q[2] > 200 && q[0] < 60) {
+				t.Error(at, q[:4])
+			}
+		}
+		r.free()
+	}
+	var c reels
+	for i := 0; i < 5; i++ {
+		r := readReel(thumbnailKey{path: path, size: int64(i)}, 20, command, func() {})
+		c.add(r)
+		if i != 2 { // The third is interrupted, so it is not kept.
+			waitFor(t, "reel", r.whole)
+		}
+	}
+	if len(c.list) != reelLimit || c.get(thumbnailKey{path: path, size: 2}) != nil {
+		t.Fatal(len(c.list))
+	}
+	c.abort()
+	if os.Remove(path) != nil {
+		t.Fatal("clip still open")
+	}
+}

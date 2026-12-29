@@ -88,15 +88,49 @@ func TestStretchedPicture(t *testing.T) {
 		{1080, 1, ":width=1920:height=1080:resize_mode=scale:"},
 		{1080, 2, ":width=1728:height=1080:resize_mode=scale:"},
 		{720, 2, ":width=1152:height=720:resize_mode=scale:"},
+		{1080, autoShape, ":width=1920:height=1080:resize_mode=scale:"},
+		{720, autoShape, ":width=1280:height=720:resize_mode=scale_aspect:"},
 		{0, 0, ":width=-2:height=-2:"},
 	} {
 		c.Height, c.Shape = x.height, x.shape
+		c.screen = [2]int{}
+		if x.shape == autoShape && x.height == 1080 {
+			c.screen = [2]int{2560, 1440}
+		}
 		if a := strings.Join(c.args(1, time.Now()), " "); !strings.Contains(a, x.want) {
 			t.Fatal(x, a)
 		}
 	}
-	c.Shape = 3
+	c.Shape = 4
 	if c.valid() {
 		t.Fatal("unknown shape accepted")
+	}
+}
+
+func TestStretchedScreenIsRecognized(t *testing.T) {
+	hd := [2]int{1920, 1080}
+	for _, x := range []struct {
+		mode, panel [2]int
+		scaling     uint32
+		want        bool
+	}{
+		{[2]int{1280, 960}, hd, 3, true},   // 4:3, stretched by the graphics card.
+		{[2]int{1280, 960}, hd, 1, true},   // Stretched by the screen itself.
+		{[2]int{1280, 960}, hd, 5, true},   // A setting from the driver.
+		{[2]int{1280, 960}, hd, 4, false},  // Black bars.
+		{[2]int{1280, 960}, hd, 2, false},  // Small, in the middle.
+		{[2]int{1280, 720}, hd, 3, false},  // Same shape.
+		{[2]int{1366, 768}, hd, 3, false},  // Nearly the same shape.
+		{[2]int{3840, 2160}, hd, 3, false}, // Super resolution.
+		{[2]int{1680, 1050}, hd, 3, true},  // 16:10 on 16:9.
+		{[2]int{2560, 1440}, [2]int{3440, 1440}, 1, false},
+		{[2]int{2560, 1440}, [2]int{3440, 1440}, 3, true},
+		{[2]int{}, hd, 3, false},
+		{hd, [2]int{}, 3, false},
+	} {
+		got := stretchedShape(x.mode, x.panel, x.scaling)
+		if x.want && got != x.panel || !x.want && got != [2]int{} {
+			t.Error(x, got)
+		}
 	}
 }

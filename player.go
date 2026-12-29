@@ -132,12 +132,16 @@ type player struct {
 	frame  []byte
 	size   [2]int
 	run    *playRun
+
+	left    sync.WaitGroup // Earlier runs that are still closing.
+	opening sync.Mutex     // Sound devices open one at a time.
 }
 type playRun struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	work   sync.WaitGroup
 	shown  chan struct{} // Closed at the first picture, so sound never starts early.
+	tuned  chan struct{} // Closed once the sound device is open, or there is none.
 	out    speaker
 
 	mu     sync.Mutex
@@ -150,7 +154,7 @@ type playRun struct {
 
 func newRun() *playRun {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &playRun{ctx: ctx, cancel: cancel, shown: make(chan struct{}), silent: true}
+	return &playRun{ctx: ctx, cancel: cancel, shown: make(chan struct{}), tuned: make(chan struct{}), silent: true}
 }
 
 const soundPatience = 2 * time.Second
@@ -208,16 +212,26 @@ func (p *player) position() float64 {
 	return min(max(at, 0), p.facts.seconds)
 }
 
-// stop ends the current run and waits, so the file can be moved or deleted.
-func (p *player) stop() {
+// drop ends the current run without waiting for it, so a jump never holds up the window.
+func (p *player) drop() {
 	p.mu.Lock()
 	r := p.run
 	p.run = nil
 	p.mu.Unlock()
 	if r != nil {
 		r.cancel()
-		r.work.Wait()
+		p.left.Add(1)
+		go func() {
+			r.work.Wait()
+			p.left.Done()
+		}()
 	}
+}
+
+// stop also waits, so the file can be moved or deleted.
+func (p *player) stop() {
+	p.drop()
+	p.left.Wait()
 }
 func (p *player) close() {
 	p.stop()
@@ -263,13 +277,11 @@ func (p *player) begin(r *playRun) {
 	}
 	video := p.command(r.ctx, pictureArgs(p.path, p.from, p.w, p.h, fps)...)
 	if p.facts.tracks > 0 {
-		if out, err := p.sound(); err == nil {
-			r.out, r.silent = out, false
-			context.AfterFunc(r.ctx, out.close) // Frees a write that is waiting while paused.
-			audio := p.command(r.ctx, soundArgs(p.path, p.from, p.facts.seconds-p.from+0.2, min(p.track, p.facts.tracks-1))...)
-			r.work.Add(1)
-			go p.hear(r, audio)
-		}
+		audio := p.command(r.ctx, soundArgs(p.path, p.from, p.facts.seconds-p.from+0.2, min(p.track, p.facts.tracks-1))...)
+		r.work.Add(1)
+		go p.hear(r, audio)
+	} else {
+		close(r.tuned)
 	}
 	r.work.Add(1)
 	go p.watchPicture(r, video, p.w, p.h, fps)
@@ -277,7 +289,6 @@ func (p *player) begin(r *playRun) {
 
 func (p *player) hear(r *playRun, c *exec.Cmd) {
 	defer r.work.Done()
-	defer r.out.close()
 	pipe, err := c.StdoutPipe()
 	if err == nil {
 		err = c.Start()
@@ -286,6 +297,23 @@ func (p *player) hear(r *playRun, c *exec.Cmd) {
 	if !silent {
 		defer c.Wait()
 		defer r.cancelOnExit(c)
+	}
+	p.opening.Lock()
+	var out speaker
+	if err = r.ctx.Err(); err == nil {
+		out, err = p.sound()
+	}
+	p.opening.Unlock()
+	if err == nil {
+		r.mu.Lock()
+		r.out, r.silent = out, false
+		r.mu.Unlock()
+		context.AfterFunc(r.ctx, out.close) // Frees a write that is waiting while paused.
+		defer out.close()
+	}
+	close(r.tuned)
+	if err != nil {
+		return
 	}
 	select {
 	case <-r.shown:
@@ -309,7 +337,7 @@ func (p *player) hear(r *playRun, c *exec.Cmd) {
 		}
 		p.mu.Unlock()
 		scaleSound(chunk, level)
-		if !r.out.write(chunk) {
+		if !out.write(chunk) {
 			return
 		}
 	}
@@ -377,6 +405,16 @@ func (p *player) watchPicture(r *playRun, c *exec.Cmd, w, h, fps int) {
 			return
 		}
 		if n == 0 {
+			p.mu.Unlock()
+			select {
+			case <-r.tuned:
+			case <-r.ctx.Done():
+			}
+			p.mu.Lock()
+			if p.run != r {
+				p.mu.Unlock()
+				return
+			}
 			p.state = playReady
 			r.pause(p.paused)
 			close(r.shown)
@@ -410,9 +448,10 @@ func (p *player) restart(at float64) {
 	if !ok {
 		return
 	}
-	p.stop()
+	p.drop()
 	r := newRun()
 	p.mu.Lock()
+	p.frame = nil // The old place must not show again.
 	// The last picture of a clip starts a little before its end.
 	p.from, p.state, p.run = min(max(at, 0), max(p.facts.seconds-0.15, 0)), playReady, r
 	p.begin(r)

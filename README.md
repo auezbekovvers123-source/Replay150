@@ -1,4 +1,4 @@
-# Replay150 Studio 0.2.19 Preview
+# Replay150 Studio 0.2.20 Preview
 
 Save the last 2 minutes and 30 seconds of gameplay as an MP4.
 
@@ -8,7 +8,7 @@ Save the last 2 minutes and 30 seconds of gameplay as an MP4.
 2. Start your game, choose **Add** beside it.
 3. Play, then press **Alt+F10**. Rising notes mean the clip was saved.
 
-Already on 0.2.x? Choose **Check for updates** in the tray. From an older 2.x build, run Setup once by hand because the version numbers restarted.
+Already on 0.2.x? Choose **Settings → General → Check for Updates** in Studio, or **Check for updates** in the tray. From an older 2.x build, run Setup once by hand because the version numbers restarted.
 
 Windows 11 x64 with NVIDIA NVENC or AMD Radeon AMF. The replay buffer stays in memory. Recording uses GPU resources and may affect frame rates or battery life. Setup is unsigned, so Windows may show a warning. Desktop audio, including calls, is recorded by default. The microphone is off.
 
@@ -34,7 +34,9 @@ Titles, games and favorites live locally in clips.json. If that file is damaged,
 
 While a game records, the check that decodes a one-second sample backs off from every 25 seconds to every 100 seconds when footage is healthy. These checks run at idle CPU priority. The effect on frame times has not been measured.
 
-**Playing on a stretched resolution?** Windows captures the picture before your display stretches it. Set **Settings → Recording → Picture shape** to **Stretch to 16:9** (or 16:10 for a 16:10 screen) and saved replays match what you see. It applies to every game. Leave it on Original for games in a normal window.
+**Playing on a stretched resolution?** Windows captures the picture before your display stretches it. With **Settings → Recording → Picture shape** on **Automatic**, Replay150 notices a stretched screen and saves replays the way you see them. Settings from earlier versions stay as they were, so choose Automatic once if you upgraded. You can also set the shape for a single game on the Games page.
+
+**Does it work on this PC?** Choose **Settings → Recording → Recording check**, then play for 20 seconds. Studio tells you whether picture and sound were recorded, whether they line up, and gives an estimate of what recording costs your game.
 
 Closing Studio leaves the tray recorder running. No drawing or playback runs in the recorder.
 

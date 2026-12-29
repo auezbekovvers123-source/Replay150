@@ -31,6 +31,10 @@ type panelState struct {
 	PID, CapturePID, Seconds, Bytes, Pending   int
 	Paused, Startup                            bool
 	Clips                                      map[string]clipInfo `json:",omitempty"` // Sent only on request.
+	Check                                      *checkReport        `json:",omitempty"`
+	Update                                     updateState
+	Resume                                     string `json:",omitempty"` // Where Studio was before an update.
+	Stretched                                  bool   // The game's screen is stretched now.
 }
 
 var desktopRequests = make(chan panelRequest)
@@ -113,8 +117,10 @@ func nativeChoices(i int) []int {
 		return []int{0, 1, 2, 3, 4}
 	case 10:
 		return []int{0, 128, 256, 512, 1024}
-	case 11, 16:
+	case 11:
 		return []int{0, 1, 2}
+	case 16:
+		return []int{autoShape, 0, 1, 2}
 	case 12, 13:
 		return []int{1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12}
 	}
@@ -142,7 +148,7 @@ func nativeOption(i, v int) string {
 	case 15:
 		return soundNames[v]
 	case 16:
-		return []string{"Original", "Stretch to 16:9", "Stretch to 16:10"}[v]
+		return []string{"Original", "Stretch to 16:9", "Stretch to 16:10", "Automatic"}[v]
 	case 13:
 		return fmt.Sprintf("Ctrl + Alt + F%d", v)
 	}

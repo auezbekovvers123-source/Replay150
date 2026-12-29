@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -12,7 +13,7 @@ import (
 	"time"
 )
 
-const currentVersion = "v0.2.19"
+const currentVersion = "v0.2.20"
 const repository = "auezbekovvers123-source/Replay150"
 
 var versionPattern = regexp.MustCompile(`^v(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})(?:-beta\.([1-9][0-9]{0,7}))?$`)
@@ -64,9 +65,20 @@ func (r releaseInfo) installer() (string, string, error) {
 	}
 	return link[:len(link)-1], hash[1], nil
 }
-func fetch(url string, timeout time.Duration) (io.ReadCloser, error) {
+
+// reply is a response body that knows its size, or -1.
+type reply struct {
+	io.ReadCloser
+	size int64
+}
+
+func fetch(ctx context.Context, url string, timeout time.Duration) (*reply, error) {
 	client := http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Get(url)
+	ask, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(ask)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +86,7 @@ func fetch(url string, timeout time.Duration) (io.ReadCloser, error) {
 		resp.Body.Close()
 		return nil, fmt.Errorf("GitHub returned %s", resp.Status)
 	}
-	return resp.Body, nil
+	return &reply{resp.Body, resp.ContentLength}, nil
 }
 func verifiedCopy(dst io.Writer, src io.Reader, want string) error {
 	const limit = 128 << 20
@@ -88,12 +100,27 @@ func verifiedCopy(dst io.Writer, src io.Reader, want string) error {
 	}
 	return nil
 }
-func download(r releaseInfo, dir string) (string, error) {
+
+// meter reports how much of a download has arrived.
+type meter struct {
+	in    io.Reader
+	done  int64
+	total int64
+	tell  func(done, total int64)
+}
+
+func (m *meter) Read(b []byte) (int, error) {
+	n, err := m.in.Read(b)
+	m.done += int64(n)
+	m.tell(m.done, m.total)
+	return n, err
+}
+func download(ctx context.Context, r releaseInfo, dir string, progress func(done, total int64)) (string, error) {
 	url, hash, err := r.installer()
 	if err != nil {
 		return "", err
 	}
-	body, err := fetch(url, 5*time.Minute)
+	body, err := fetch(ctx, url, 30*time.Minute)
 	if err != nil {
 		return "", err
 	}
@@ -105,7 +132,7 @@ func download(r releaseInfo, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	err = verifiedCopy(f, body, hash)
+	err = verifiedCopy(f, &meter{in: body, total: body.size, tell: progress}, hash)
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}

@@ -11,30 +11,36 @@ const stripFrames = 12
 // watching is the open clip. The player itself decodes in a separate process.
 type watching struct {
 	player
-	name          string
-	large         bool // Fills the whole screen.
-	asked         bool // Start once the picture size is known.
-	want          [2]int
-	pic           *picture
-	gen, askedGen int
-	waiting       atomic.Bool
-	mic           bool
-	dragging      bool
-	resume        bool
-	dragAt        float64
-	lastSeek      time.Time
-	seekAt        float64
-	pendingSeek   bool
-	cut           bool // The trim tool is open.
-	start, end    float64
-	strip         [stripFrames]*picture
-	stripStop     context.CancelFunc
-	stripDone     chan bool
-	saving        bool
+	name         string
+	large        bool // Fills the whole screen.
+	asked        bool // Start once the picture size is known.
+	want         [2]int
+	pic          *picture
+	gen          int  // Counts every picture shown.
+	real, jumped int  // Counts decoded pictures, now and at the last jump.
+	glance       int  // The reel picture on screen, or -1.
+	still        bool // A sharp picture is being read while dragging.
+	stillAt      float64
+	sharpAt      float64 // Where the sharp picture on screen is from, while dragging.
+	stillFree    chan struct{}
+	stillStop    context.CancelFunc
+	waiting      atomic.Bool
+	mic          bool
+	dragging     bool
+	resume       bool
+	dragAt       float64
+	lastSeek     time.Time
+	seekAt       float64
+	pendingSeek  bool
+	cut          bool // The trim tool is open.
+	start, end   float64
+	strip        [stripFrames]*picture
+	saving       bool
 }
 
 func (a *app) setUpPlayer() {
 	p := &a.player
+	p.glance = -1
 	p.player.volume = 80
 	p.player.sound = a.host.speaker
 	p.player.command = a.host.command
@@ -53,15 +59,17 @@ func (a *app) takePicture() {
 		return
 	}
 	p.look(func(pix []byte, w, h int) {
-		if p.pic == nil || p.pic.w != w || p.pic.h != h {
-			p.pic = newPicture(w, h)
+		p.real++
+		if !p.dragging { // The pointer decides what shows while it is down.
+			a.showPicture(pix, w, h)
 		}
-		copy(p.pic.pix, pix)
-		p.gen++
 	})
 	state, paused, at, length := p.status()
 	if state == playReady && p.end == 0 {
 		p.end = length
+	}
+	if state == playReady {
+		a.reel(p.name, length) // Once playing, so it never delays the start.
 	}
 	if state == playFailed {
 		reason := p.failure().Error()
@@ -70,7 +78,7 @@ func (a *app) takePicture() {
 		a.alert(reason + " You can try it in another player from its menu.")
 		return
 	}
-	if p.pendingSeek && p.gen != p.askedGen {
+	if p.pendingSeek && p.real != p.jumped {
 		a.seekSoon(p.seekAt)
 	}
 	if p.cut && state == playReady && !paused && !p.dragging && at >= p.end {
@@ -78,17 +86,98 @@ func (a *app) takePicture() {
 	}
 }
 
-// seekSoon follows a dragging pointer without queueing up work: the next jump
+func (a *app) showPicture(pix []byte, w, h int) {
+	p := &a.player
+	if p.pic == nil || p.pic.w != w || p.pic.h != h {
+		p.pic = newPicture(w, h)
+	}
+	copy(p.pic.pix, pix)
+	p.gen++
+	p.glance = -1
+}
+
+// peek shows a place at once from the reel. The sharp picture follows.
+func (a *app) peek(at float64) {
+	p := &a.player
+	key, _ := a.clipKey(p.name)
+	r := a.clips.reels.get(key)
+	i := r.at(at)
+	if i < 0 || i == p.glance || p.dragging && p.glance < 0 && at == p.sharpAt || p.want[0] < 32 || p.want[1] < 32 {
+		return
+	}
+	if p.pic == nil || p.pic.w != p.want[0] || p.pic.h != p.want[1] {
+		p.pic = newPicture(p.want[0], p.want[1])
+	}
+	r.draw(i, p.pic)
+	p.gen++
+	p.glance = i
+}
+
+// sharpen reads the exact picture once a dragging pointer rests.
+func (a *app) sharpen(at float64) {
+	p := &a.player
+	p.stillAt = at
+	name := p.name
+	a.host.after(70*time.Millisecond, func() {
+		key, _ := a.clipKey(name)
+		if p.name != name || !p.dragging || p.stillAt != at || p.still || key.path == "" {
+			return
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		free := make(chan struct{})
+		p.still, p.stillStop, p.stillFree = true, cancel, free
+		_, _, _, length := p.status()
+		w, h, last := p.want[0], p.want[1], length-0.15
+		go func() {
+			t := decodeStill(ctx, key, max(min(at, last), 0), w, h, a.host.command)
+			cancel()
+			close(free)
+			a.host.post(func() {
+				if p.stillFree != free {
+					return
+				}
+				p.still = false
+				if p.name != name || !p.dragging {
+					return
+				}
+				if p.stillAt != at {
+					a.sharpen(p.stillAt)
+				} else if t.pic != nil {
+					a.showPicture(t.pixels, w, h)
+					p.sharpAt = at
+				}
+			})
+		}()
+	})
+}
+
+// seekSoon follows repeated jumps without queueing up work: the next decoder
 // waits until the last one has shown its picture.
 func (a *app) seekSoon(at float64) {
 	p := &a.player
 	p.seekAt = at
-	if p.gen == p.askedGen && time.Since(p.lastSeek) < 700*time.Millisecond {
+	a.peek(at)
+	if a.seeking() {
 		p.pendingSeek = true
 		return
 	}
-	p.pendingSeek, p.askedGen, p.lastSeek = false, p.gen, time.Now()
+	p.pendingSeek, p.jumped, p.lastSeek = false, p.real, time.Now()
 	p.seek(at)
+}
+func (a *app) seeking() bool {
+	p := &a.player
+	return p.real == p.jumped && time.Since(p.lastSeek) < 700*time.Millisecond
+}
+
+// place is the position to show, which can be ahead of the decoder.
+func (p *watching) place() (at, length float64) {
+	_, _, at, length = p.status()
+	if p.dragging {
+		at = p.dragAt
+	} else if p.pendingSeek {
+		at = min(p.seekAt, length)
+	}
+	return at, length
 }
 func (a *app) watch(name string) {
 	if a.player.name != "" {
@@ -108,15 +197,16 @@ func (a *app) watch(name string) {
 func (a *app) leavePlayer() {
 	p := &a.player
 	p.close()
-	if p.stripStop != nil {
-		p.stripStop()
-		<-p.stripDone
+	if p.stillStop != nil {
+		p.stillStop()
+		<-p.stillFree
 	}
 	if p.large {
 		a.host.window("normal")
 	}
 	p.name, p.large, p.asked, p.pic, p.mic, p.dragging, p.pendingSeek = "", false, false, nil, false, false, false
-	p.cut, p.start, p.end, p.strip, p.stripStop, p.want = false, 0, 0, [stripFrames]*picture{}, nil, [2]int{}
+	p.cut, p.start, p.end, p.strip, p.want = false, 0, 0, [stripFrames]*picture{}, [2]int{}
+	p.still, p.stillStop, p.stillFree, p.glance = false, nil, nil, -1
 }
 func (a *app) playerBack() {
 	p := &a.player
@@ -206,11 +296,11 @@ func (a *app) playPause() {
 }
 func (a *app) skip(by float64) {
 	if p := &a.player; p.ready() {
-		_, _, at, _ := p.status()
-		if p.pendingSeek || p.gen == p.askedGen && time.Since(p.lastSeek) < 700*time.Millisecond {
+		at, length := p.place()
+		if p.pendingSeek || a.seeking() {
 			at = p.seekAt // Repeated presses add up.
 		}
-		a.seekSoon(max(at+by, 0))
+		a.seekSoon(min(max(at+by, 0), length))
 	}
 }
 
@@ -249,19 +339,20 @@ func (a *app) drag(at float64, done bool) {
 	}
 	if !p.dragging {
 		_, paused, _, _ := p.status()
-		p.dragging, p.resume = true, !paused
+		p.dragging, p.resume, p.sharpAt = true, !paused, -1
 		p.pause(true)
 	}
 	p.dragAt = at
+	a.peek(at)
 	if !done {
-		a.seekSoon(at)
+		a.sharpen(at)
 		return
 	}
 	p.dragging, p.pendingSeek = false, false
 	if p.resume {
 		p.pause(false)
 	}
-	p.askedGen, p.lastSeek, p.seekAt = p.gen, time.Now(), at
+	p.jumped, p.lastSeek, p.seekAt = p.real, time.Now(), at
 	p.seek(at)
 }
 func timeLabel(v float64) string { return clock(int(v + 0.05)) }
@@ -285,8 +376,8 @@ func (a *app) playerPage(view box) {
 	}
 	tool("player/trim", "scissors", "Trim", look, func() {
 		p.cut = !p.cut
-		if p.cut {
-			a.readStrip()
+		if _, _, _, length := p.status(); p.end == 0 {
+			p.end = length
 		}
 	})
 	love, tint := "heartline", ink(0)
@@ -321,10 +412,8 @@ func (a *app) playerPage(view box) {
 // transport is the seek bar and playback buttons.
 func (a *app) transport(b box, film bool) {
 	u, t, p := a.ui, a.ui.theme, &a.player
-	state, paused, at, length := p.status()
-	if p.dragging {
-		at = p.dragAt
-	}
+	state, paused, _, _ := p.status()
+	at, length := p.place()
 	text, kind := t.second, bareButton
 	if film {
 		text, kind = 0xffffffd0, filmButton
@@ -418,37 +507,25 @@ func (a *app) theater() {
 
 // Trimming.
 
+// readStrip fills the film strip from the reel as it arrives.
 func (a *app) readStrip() {
 	p := &a.player
-	_, _, _, length := p.status()
-	if p.end == 0 {
-		p.end = length
-	}
-	key, err := thumbKey(a.state.Folder, p.name)
-	if err != nil || p.stripStop != nil {
-		return
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan bool)
-	p.stripStop, p.stripDone = cancel, done
-	go func() {
-		defer close(done)
-		for i := 0; i < stripFrames && ctx.Err() == nil; i++ {
-			t := decodeStill(ctx, key, length*(float64(i)+0.5)/stripFrames, 160, 90, a.host.command)
-			a.host.post(func() {
-				if ctx.Err() == nil {
-					p.strip[i] = t.pic
-				}
-			})
+	key, _ := a.clipKey(p.name)
+	r := a.clips.reels.get(key)
+	for i := range p.strip {
+		if p.strip[i] != nil || r == nil {
+			continue
 		}
-	}()
+		if n := r.share((float64(i) + 0.5) / stripFrames); n >= 0 {
+			p.strip[i] = newPicture(160, 90)
+			r.draw(n, p.strip[i])
+		}
+	}
 }
 func (a *app) trimBar(b box) {
 	u, t, p := a.ui, a.ui.theme, &a.player
-	_, _, at, length := p.status()
-	if p.dragging {
-		at = p.dragAt
-	}
+	at, length := p.place()
+	a.readStrip()
 	const grip = 15
 	film := box{b.x + grip, b.y - 6, b.w - 2*grip, 50}
 	frame := film.w / stripFrames

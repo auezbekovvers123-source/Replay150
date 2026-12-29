@@ -12,10 +12,10 @@ type override struct {
 	Set   bool
 	Value int
 }
-type videoProfile [5]override
+type videoProfile [6]override
 type profileMap map[string]videoProfile
 
-var profileFields = [...]int{0, 1, 2, 6, 7}
+var profileFields = [...]int{0, 1, 2, 6, 7, 16} // Only add at the end. Files store them by position.
 
 func (p videoProfile) apply(c settings) (settings, error) {
 	fields := nativeFields(&c)

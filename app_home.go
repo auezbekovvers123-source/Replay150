@@ -126,12 +126,7 @@ func (a *app) hero(x, y, w float32) float32 {
 }
 func (a *app) homeMenu() []menuItem {
 	s := a.state
-	test := menuItem{title: "Record a Test Clip…", icon: "record", off: s.Paused, act: func() {
-		a.confirm("Record a test clip?", "Switch to a game you added within 90 seconds and stay there for 10 seconds. The test uses your current picture and sound settings. Your replay stays ready.", "Start Test", false, func() { a.sync(panelRequest{Action: "test"}) })
-	}}
-	if s.Testing {
-		test = menuItem{title: "Cancel Test", icon: "close", act: func() { a.sync(panelRequest{Action: "cancelTest"}) }}
-	}
+	test := menuItem{title: "Check Recording…", icon: "record", off: s.Paused, act: a.checkRecording}
 	show := "Show Recorder Details"
 	if a.details {
 		show = "Hide Recorder Details"

@@ -69,6 +69,7 @@ type app struct {
 	clips    clipsState
 	player   watching
 	handles  []box // Areas that drag the window.
+	polling  bool
 }
 
 func newApp(h host, scale float32) *app {
@@ -79,6 +80,8 @@ func newApp(h host, scale float32) *app {
 	sort.Strings(a.state.Games)
 	a.dress()
 	a.readClips()
+	a.resume(a.state.Resume)
+	a.follow()
 	if len(a.state.Games) == 0 {
 		a.apps = h.running(nil)
 	}
@@ -126,6 +129,7 @@ func (a *app) sync(q panelRequest) bool {
 	if r.Error != "" {
 		a.alert(r.Error)
 	}
+	a.follow()
 	return r.Error == ""
 }
 func contains(list []string, s string) bool {
@@ -152,6 +156,11 @@ func (a *app) go_(page int) {
 	}
 	a.page = page
 	a.turn++
+	a.clips.stopPicking()
+	if page != clipsPage {
+		a.clips.reels.abort()
+		a.clips.reels.list = nil // Previews are only worth their memory on the Clips page.
+	}
 	if page == clipsPage {
 		a.readClips()
 	}
@@ -361,6 +370,13 @@ func (a *app) sidebar() {
 	}
 	// The recorder at a glance, on every page.
 	s := a.state
+	if up := s.Update; up.Stage == "available" || up.Stage == "ready" || up.Stage == "downloading" {
+		label := "Update to " + strings.TrimPrefix(up.Tag, "v")
+		if up.Stage == "downloading" {
+			label = "Downloading " + up.percent()
+		}
+		a.button("side/update", label, box{b.x + 8, b.y + b.h - 120, b.w - 16, 34}, buttonLook{small: true, icon: "download"}, a.showUpdate)
+	}
 	word, c := a.mood()
 	foot := box{b.x + 8, b.y + b.h - 78, b.w - 16, 70}
 	u.fill(foot, 13, t.hover.fade(0.7))
@@ -427,8 +443,20 @@ func (a *app) keyDown(k int, ctrl, shift bool) {
 		case a.game != "":
 			a.game = ""
 			a.turn++
+		case a.clips.picking:
+			a.clips.stopPicking()
 		}
 		return
+	}
+	if a.page == clipsPage && a.player.name == "" && (a.sheet == nil || !a.sheet.open) {
+		if ctrl && k == 'A' && len(a.clips.shown) > 0 {
+			a.pickAll()
+			return
+		}
+		if k == keyDelete && a.clips.picking {
+			a.removePicked()
+			return
+		}
 	}
 	if a.player.name != "" && (a.sheet == nil || !a.sheet.open) && !u.typing() && !(k == keySpace && u.keys && u.find(u.aim) != nil) && a.playerKey(k) {
 		return

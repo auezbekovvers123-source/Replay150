@@ -176,6 +176,7 @@ type session struct {
 	reasonLock          sync.Mutex
 	reason              string
 	begun               time.Time
+	screen              [2]int // Shape of the stretched screen this was started for.
 }
 
 // end records why this capture stopped. The first reason is the real one.
@@ -200,13 +201,13 @@ func (s *session) ended() string {
 
 func begin(hwnd uintptr, cfg settings, game string, history *ring) *session {
 	s := &session{done: make(chan bool), muted: make(chan bool, 2), begun: time.Now()}
-	s.game = game
+	s.game, s.screen = game, cfg.screen
 	s.display = displayFor(hwnd)
 	s.ceiling = cfg.FPS
 	s.encoder = cfg.Encoder
 	if cfg.Height == 0 {
 		s.dimensions = windowSize(hwnd)
-		if cfg.Shape != 0 {
+		if cfg.stretch()[0] != 0 {
 			cfg.Height = capturedHeight(hwnd)
 		}
 	}
@@ -297,9 +298,13 @@ func ready() {
 	go keys(cfg)
 	cleanUpdates()
 	updateItem := systray.AddMenuItem("Check for updates...", "")
-	updateReady := make(chan string)
+	updates := &updater{dir: join(home, "UpdateCache")}
+	place := takePlace()
+	if place != "" {
+		signalPanel()
+	}
 	if cfg.Updates {
-		go checkUpdates(false, updateItem, updateReady)
+		go checkUpdates(updates, false)
 	}
 	daily := time.NewTicker(24 * time.Hour)
 	defer daily.Stop()
@@ -411,17 +416,40 @@ func ready() {
 	cleanupEvents := make(chan string, 8)
 
 	var test *clipTest
+	var report *checkReport // The last recording check, until Studio has shown it.
+	var checkedLoad checkLoad
+	var checkedPace float64
+	var checkedConfig settings
+	reports := make(chan *checkReport, 1)
+	endTest := func() {
+		if test != nil && test.load != nil {
+			checkedLoad = test.load()
+		}
+		test = nil
+	}
 	cancelTest := func(reason string) {
 		if test != nil {
-			test = nil
+			endTest()
+			report = nil
 			setLast(reason)
 		}
 	}
-	queue := func(a *session, sample bool) {
+	failTest := func(line checkLine) {
+		endTest()
+		report = &checkReport{Stage: "failed", Lines: []checkLine{line}}
+		writeLog("recording check failed: %s", line.Title)
+		tell("Recording check: "+line.Title, line.Text, failedTone())
+	}
+	// Set when a game is on a stretched screen. Reading it takes a moment, so only now and then.
+	var screen [2]int
+	var screenSize [2]int32
+	var screenRead time.Time
+	var unsettled int
+	queue := func(a *session, sample bool) (saved string) {
 		if pending >= cap(jobs) {
 			tell("Replay queue full", "Three saves in progress. Try again shortly.", failedTone())
 			setLast("Save skipped | queue full")
-			return
+			return ""
 		}
 		stamp := time.Now().Truncate(time.Millisecond)
 		if !stamp.After(lastStamp) {
@@ -430,14 +458,15 @@ func ready() {
 		lastStamp = stamp
 		name := stamp.Format("2006-01-02 15-04-05.000")
 		length := a.buffered()
-		if sample && length > testSeconds {
-			length = testSeconds
+		want := min(testSeconds, cfg.Seconds)
+		if sample && length > want {
+			length = want
 		}
 		details := func(c *clipInfo) { c.Game, c.Seconds = gameLabel(a.game), length }
 		tail := 0
 		if sample {
 			name += " test"
-			tail = testSeconds
+			tail = want
 		}
 		name += ".mp4"
 		pending++
@@ -471,6 +500,7 @@ func ready() {
 		}}
 		setLast(fmt.Sprintf("Saving %s  ·  %d pending", name, pending))
 		save.SetTitle(fmt.Sprintf("Saving %d...", pending))
+		return name
 	}
 	finish := func(res saveResult) {
 		pending--
@@ -482,11 +512,28 @@ func ready() {
 		if res.err != nil {
 			setLast("Save failed. " + res.err.Error())
 			logEvent("save failed")
+			if report != nil && report.Clip == res.name {
+				failTest(checkLine{checkBad, "The clip could not be saved", res.err.Error(), ""})
+				return
+			}
 			tell("Replay not saved", res.err.Error(), failedTone())
 			return
 		}
 		logEvent(fmt.Sprintf("save completed in %d ms", res.elapsed.Milliseconds()))
 		setLast(fmt.Sprintf("Saved %s in %d ms", res.name, res.elapsed.Milliseconds()))
+		if report != nil && report.Clip == res.name {
+			go func(path string, c settings, load checkLoad, pace float64, stretched bool) {
+				done := &checkReport{Stage: "done", Clip: res.name}
+				found, err := inspect(path, healthCommand)
+				if err != nil {
+					done.Lines = []checkLine{{checkBad, "The clip cannot be read", err.Error(), encoderFix(c)}}
+				} else {
+					done.Lines = judge(found, c, load, pace, stretched)
+				}
+				reports <- done
+			}(join(clipFolder(cfg), res.name), checkedConfig, checkedLoad, checkedPace, screen[0] != 0)
+			return
+		}
 		signal(cfg, savedTone(cfg.SaveSound))
 		if cfg.Notice != 0 {
 			systray.Notify("Replay saved", res.name, cfg.Notice == 2 || cfg.SaveSound > 0)
@@ -516,7 +563,7 @@ func ready() {
 		}
 		reset := cfg.recording() != next.recording()
 		if next.Updates && !cfg.Updates {
-			go checkUpdates(false, updateItem, updateReady)
+			go checkUpdates(updates, false)
 		}
 		cfg = next
 		save.SetTitle(saveTitle())
@@ -596,32 +643,18 @@ func ready() {
 		case msg := <-cleanupEvents:
 			logEvent(msg)
 			systray.Notify("Replay150 storage", msg, true)
+		case done := <-reports:
+			report = done
+			for _, l := range done.Lines {
+				writeLog("recording check: %s. %s", l.Title, l.Text)
+			}
+			tell("Recording check: "+done.headline(), "Open Studio to see the result.", savedTone(max(cfg.SaveSound, 1)))
 		case <-updateItem.ClickedCh:
-			go checkUpdates(true, updateItem, updateReady)
-		case path := <-updateReady:
-			select {
-			case trimBusy <- true:
-			default:
-				os.Remove(path)
-				go ask("Wait for the current trim to finish and check again.", 48)
-				continue
-			}
-			stop()
-			for pending > 0 {
-				finish(<-result)
-			}
-			window.close()
-			if err := exec.Command(path, "/UPDATE").Start(); err != nil {
-				<-trimBusy
-				os.Remove(path)
-				go ask("Could not start Setup. "+err.Error(), 16)
-				continue
-			}
-			systray.Quit()
-			return
+			go checkUpdates(updates, true)
+			signalPanel()
 		case <-daily.C:
 			if cfg.Updates {
-				go checkUpdates(false, updateItem, updateReady)
+				go checkUpdates(updates, false)
 			}
 		case <-native.ClickedCh:
 			signalPanel()
@@ -650,14 +683,54 @@ func ready() {
 			case "test":
 				if paused || len(games) == 0 {
 					problem = fmt.Errorf("Resume capture and register a game before testing.")
-				} else if test == nil {
-					test = &clipTest{deadline: time.Now().Add(90 * time.Second)}
-					setLast("Test ready  ·  Focus a remembered game for 10 seconds")
+				} else if test == nil && (report == nil || report.Stage == "done" || report.Stage == "failed") {
+					test = &clipTest{deadline: time.Now().Add(3 * time.Minute), length: min(testSeconds, cfg.Seconds)}
+					report = &checkReport{Stage: "waiting", Of: test.length}
 				}
 			case "cancelTest":
-				cancelTest("Test cancelled")
+				endTest()
+				if report != nil && report.Stage != "reading" {
+					report = nil
+				}
 			case "update":
-				go checkUpdates(true, updateItem, updateReady)
+				go checkUpdates(updates, true)
+			case "updateSeen":
+				updates.set(func(s *updateState) { s.Asked = false })
+			case "download":
+				if updates.begin("downloading", false) {
+					go updates.get()
+				}
+			case "stopDownload":
+				updates.stop()
+			case "install":
+				path, at := updates.path, updates.look()
+				if at.Stage != "ready" {
+					break
+				}
+				select {
+				case trimBusy <- true:
+				default:
+					problem = fmt.Errorf("A trim is still running. Try again in a moment.")
+				}
+				if problem != nil {
+					break
+				}
+				// Setup waits until this app has closed.
+				if err := exec.Command(path, "/UPDATE").Start(); err != nil {
+					<-trimBusy
+					problem = fmt.Errorf("Setup could not start. %v", err)
+					break
+				}
+				rememberPlace(q.Name)
+				at.Stage = "installing"
+				q.reply <- panelState{Config: cfg, Update: at}
+				stop()
+				for pending > 0 {
+					finish(<-result)
+				}
+				window.close()
+				systray.Quit()
+				return
 			case "pause":
 				togglePause()
 			case "startup":
@@ -725,6 +798,10 @@ func ready() {
 			}
 			result.Effective = cfg
 			result.Testing = test != nil
+			result.Check, result.Update, result.Stretched = report, updates.look(), screen[0] != 0
+			if result.Resume = place; place != "" {
+				place = "" // Told once.
+			}
 			result.Levels = "Audio off"
 			if cfg.AudioKbps > 0 {
 				result.Levels = "Audio peaks available after capture starts"
@@ -801,7 +878,15 @@ func ready() {
 			}
 			effective := selected
 			effective.FPS = batteryFPS(selected.FPS, cfg.BatterySaver, unplugged)
-			restart := s != nil && h != 0 && (resumed || s.ceiling != effective.FPS || displayFor(h) != s.display)
+			if h != 0 {
+				if size := windowSize(h); size != screenSize || time.Since(screenRead) > 10*time.Second {
+					screen, screenSize, screenRead = screenStretch(h), size, time.Now()
+				}
+			}
+			if selected.Shape == autoShape {
+				effective.screen = screen
+			}
+			restart := s != nil && h != 0 && (resumed || s.screen != effective.screen || s.ceiling != effective.FPS || displayFor(h) != s.display)
 			if restart {
 				logEvent("capture restarted after timing, display or power change")
 				cancelTest("Test cancelled after capture change")
@@ -828,10 +913,17 @@ func ready() {
 			if failed != 0 && time.Now().After(retry) {
 				failed = 0
 			}
+			// A returning game often switches the screen a moment after its window appears.
+			if h != 0 && s == nil && recent != nil && recent.game == game && recent.screen != effective.screen && unsettled < 3 {
+				unsettled++
+				screenRead = time.Time{}
+				continue
+			}
+			unsettled = 0
 			if h != 0 && s == nil && failed != h {
 				started = time.Now()
 				var history *ring
-				if recent != nil && recent.game == game && recent.encoder == encoders[index] && (selected.Height != 0 || recent.dimensions == windowSize(h)) {
+				if recent != nil && recent.game == game && recent.encoder == encoders[index] && recent.screen == effective.screen && (selected.Height != 0 || recent.dimensions == windowSize(h)) {
 					history = recent.ring
 				}
 				// Keep a previous same-game save option while a replacement encoder starts.
@@ -840,7 +932,7 @@ func ready() {
 				}
 				actual := effective
 				actual.Encoder = encoders[index]
-				writeLog("capture starting: %s, %s, encoder %s, height %d, %d FPS, %d Mbps, codec %d, audio %d kbps, source %d, mic %d, shape %d, window %v", currentVersion, filepath.Base(game), captureName(actual.Encoder), actual.Height, actual.FPS, actual.Mbps, actual.Codec, actual.AudioKbps, actual.Source, actual.Mic, actual.Shape, windowSize(h))
+				writeLog("capture starting: %s, %s, encoder %s, height %d, %d FPS, %d Mbps, codec %d, audio %d kbps, source %d, mic %d, shape %d, screen %v, window %v", currentVersion, filepath.Base(game), captureName(actual.Encoder), actual.Height, actual.FPS, actual.Mbps, actual.Codec, actual.AudioKbps, actual.Source, actual.Mic, actual.Shape, actual.screen, windowSize(h))
 				s = begin(h, actual, game, history)
 			}
 			ok := false
@@ -981,17 +1073,34 @@ func ready() {
 			}
 			if test != nil {
 				switch {
-				case test.history != nil && (s == nil || s.ring != test.history || h == 0):
-					cancelTest("Test cancelled after capture stopped")
-				case test.history == nil && time.Now().After(test.deadline):
-					cancelTest("Test expired before game capture started")
+				case test.history != nil && h == 0:
+					// Left the game too early. Wait for it again.
+					endTest()
+					test = &clipTest{deadline: time.Now().Add(3 * time.Minute), length: min(testSeconds, cfg.Seconds)}
+					report = &checkReport{Stage: "waiting", Of: test.length}
+				case test.history != nil && (s == nil || s.ring != test.history):
+					failTest(explain(label, why, cfg))
+				case test.history == nil && (time.Now().After(test.deadline) || failed != 0 && attempts >= 3):
+					reason := why
+					if failed == 0 && attempts == 0 {
+						reason = "" // An older problem that has passed.
+					}
+					failTest(explain(label, reason, cfg))
 				case ok:
 					n := test.progress(s.ring)
-					if n >= testSeconds && s.buffered() >= testSeconds {
-						test = nil
-						queue(s, true)
-					} else {
-						setLast(fmt.Sprintf("Recording test  ·  %d / %d s", n, testSeconds))
+					if test.load == nil {
+						test.load = recorderLoad(s.c.Process.Pid)
+					}
+					report = &checkReport{Stage: "recording", Done: min(n, test.length), Of: test.length}
+					if n >= test.length && s.buffered() >= test.length {
+						checkedPace, checkedConfig = test.pace(s.ring), selected
+						checkedConfig.FPS = s.fps
+						endTest()
+						if name := queue(s, true); name != "" {
+							report = &checkReport{Stage: "reading", Clip: name}
+						} else {
+							report = nil
+						}
 					}
 				}
 			}

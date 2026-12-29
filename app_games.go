@@ -117,7 +117,7 @@ func (a *app) gamePage(view box) {
 		looks := []struct {
 			name, icon string
 			tint       ink
-		}{{"Resolution", "monitor", 0x3f82f7ff}, {"Frame rate", "gauge", 0x2aa58aff}, {"Bitrate", "pulse", 0xe0793bff}, {"Encoder", "cpu", 0x8a63e8ff}, {"Video format", "film", 0x6d7380ff}}
+		}{{"Resolution", "monitor", 0x3f82f7ff}, {"Frame rate", "gauge", 0x2aa58aff}, {"Bitrate", "pulse", 0xe0793bff}, {"Encoder", "cpu", 0x8a63e8ff}, {"Video format", "film", 0x6d7380ff}, {"Picture shape", "aspect", 0x7a68eeff}}
 		for i, f := range profileFields {
 			standard := "Default (" + nativeOption(f, *values[f]) + ")"
 			value := standard

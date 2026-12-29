@@ -85,12 +85,17 @@ func (a *app) recordingPart(x float32, y *float32, w float32, section func(strin
 		}})
 	}
 	*y += 104 + 24
+	shape := a.pick(16, "aspect", 0x7a68eeff, "Picture shape", "Automatic follows stretched screens, such as 4:3 in VALORANT")
+	if a.state.Stretched && c.Shape == 0 {
+		shape.note = "Your game's screen is stretched. Automatic makes clips match it"
+	}
+	section("", []row{{id: "set/check", icon: "record", tint: 0xd9483fff, title: "Recording check", note: "Records your game for a few seconds and tells you if everything works", button: "Check…", off: len(a.state.Games) == 0 || a.state.Paused, click: a.checkRecording}}, "")
 	section("Replay", []row{
 		a.pick(3, "timer", 0xe98a2eff, "Replay length", ""),
 		a.pick(0, "monitor", 0x3f82f7ff, "Resolution", ""),
 		a.pick(1, "gauge", 0x2aa58aff, "Frame rate", ""),
 		a.pick(2, "pulse", 0xe0793bff, "Bitrate", ""),
-		a.pick(16, "aspect", 0x7a68eeff, "Picture shape", "For stretched resolutions, such as 4:3 in VALORANT"),
+		shape,
 		a.flip("cursor", 0x6d7380ff, "Show the mouse pointer", "", c.Cursor == 1, func(c *settings) { not(&c.Cursor) }),
 	}, fmt.Sprintf("A full replay is about %.0f MB and stays in memory until you save it.", float64(c.bytesPerSecond()*c.Seconds)/1e6))
 	section("Advanced", []row{
@@ -168,12 +173,8 @@ func (a *app) generalPart(section func(string, []row, string)) {
 	}})
 	section("Storage", rows, "Cleanup runs after a save and permanently deletes the oldest clips above the limit. Favorites always stay.")
 	section("About", []row{
-		{id: "set/update", icon: "download", tint: 0x3f82f7ff, title: "Replay150 " + currentVersion, note: "Settings and clips stay when you update", button: "Check for Updates", click: func() {
-			if a.sync(panelRequest{Action: "update"}) {
-				a.tell("download", "Checking for updates", false)
-			}
-		}},
-		a.flip("bell", 0xd9483fff, "Check for updates daily", "Only tells you. Nothing installs by itself", c.Updates, func(c *settings) { c.Updates = !c.Updates }),
+		a.updateRow(),
+		a.flip("bell", 0xd9483fff, "Check for updates daily", "Only tells you. Nothing downloads by itself", c.Updates, func(c *settings) { c.Updates = !c.Updates }),
 		{id: "set/log", icon: "log", tint: 0x6d7380ff, title: "Recording log", note: "Shows why recording stopped, if it ever does", button: "Show", click: func() { a.host.show(logPath) }},
 		{id: "set/report", icon: "info", tint: 0x6d7380ff, title: "Diagnostics report", note: "Has no clips, game names or paths. Nothing is uploaded", button: "Export", click: func() {
 			if a.sync(panelRequest{Action: "diagnostics"}) {

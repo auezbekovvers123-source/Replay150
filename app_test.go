@@ -50,6 +50,18 @@ func (h *fakeHost) call(q panelRequest) panelState {
 		s.Startup = !s.Startup
 	case "profile":
 		s.Profiles = profileMap{q.Name: q.ProfileNext}
+	case "test":
+		s.Check = &checkReport{Stage: "waiting", Of: 20}
+	case "cancelTest":
+		s.Check = nil
+	case "update":
+		s.Update = updateState{Stage: "checking", Asked: true}
+	case "updateSeen":
+		s.Update.Asked = false
+	case "download":
+		s.Update.Stage, s.Update.Total = "downloading", 80e6
+	case "stopDownload":
+		s.Update.Stage = "available"
 	case "save":
 		s.Last = "Saved 2026-12-29 10-00-00.000.mp4 in 380 ms"
 	case "clip":
@@ -265,7 +277,20 @@ func TestWatchTrimRenameDelete(t *testing.T) {
 	if _, _, at, length := b.player.status(); at/length < 0.65 || at/length > 0.75 {
 		t.Fatal("seek went to", at, "of", length)
 	}
-	b.wait("seek", func() bool { return b.player.gen > b.player.askedGen })
+	b.wait("seek", func() bool { return b.player.real > b.player.jumped && b.player.glance < 0 })
+	// A resting pointer shows the reel at once, then the exact picture.
+	b.wait("reel", func() bool { k, _ := b.clipKey(first); r := b.clips.reels.get(k); return r != nil && r.whole() })
+	b.ui.down(r.at.x+r.at.w*0.2, r.at.y+8)
+	b.settle()
+	if b.player.glance < 0 {
+		t.Fatal("dragging must not wait for a decoder")
+	}
+	b.wait("exact picture", func() bool { return b.player.glance < 0 && b.player.dragging })
+	b.ui.up(r.at.x+r.at.w*0.2, r.at.y+8)
+	if b.player.glance >= 0 {
+		t.Fatal("letting go must keep the exact picture")
+	}
+	b.wait("seek back", func() bool { return b.player.real > b.player.jumped })
 	b.key('F')
 	if !b.player.large || b.h.commands[len(b.h.commands)-1] != "full" {
 		t.Fatal("F does not fill the screen")
@@ -286,7 +311,7 @@ func TestWatchTrimRenameDelete(t *testing.T) {
 	b.ui.move(x-b.ui.find("trim/film").at.w/2, y)
 	b.settle()
 	b.ui.up(x-b.ui.find("trim/film").at.w/2, y)
-	b.wait("trim picture", func() bool { return b.player.gen > b.player.askedGen })
+	b.wait("trim picture", func() bool { return b.player.real > b.player.jumped && b.player.glance < 0 })
 	b.shot("trim")
 	if b.player.end < 1.5 || b.player.end > 2.5 {
 		t.Fatal("trim end", b.player.end)
@@ -322,6 +347,161 @@ func TestWatchTrimRenameDelete(t *testing.T) {
 	b.click("sheet/ok")
 	if len(b.h.deleted) != 1 || filepath.Base(b.h.deleted[0]) != first || b.player.name != "" || len(b.clips.all) != 4 {
 		t.Fatal("delete", b.h.deleted)
+	}
+}
+
+func TestSkimSelectAndSort(t *testing.T) {
+	b := newBench(t, 1040, 700, 1, withClips(t))
+	b.click("side/Clips")
+	b.wait("previews", func() bool { return len(b.clips.cache) == 5 })
+	second := b.clips.all[1].name
+	d := b.h.details[second]
+	d.Seconds = 4
+	b.h.details[second] = d
+	b.readClips()
+	b.settle()
+	pic := b.ui.find("clip/" + second).whole
+	b.ui.move(pic.x+20, pic.y+40)
+	b.wait("skim", func() bool { return b.clips.skim != nil && b.clips.skim.shown == 1 })
+	b.ui.move(pic.x+pic.w-8, pic.y+40)
+	b.wait("skim to the end", func() bool { return b.clips.skim.shown > 5 })
+	b.shot("skim")
+	b.ui.leave()
+	b.settle()
+	if b.clips.skim != nil {
+		t.Fatal("skimming goes on without the pointer")
+	}
+	b.click("clips/filter")
+	b.click("menu/Largest First")
+	for i, c := range b.clips.shown {
+		if c.size <= 0 || i > 0 && c.size > b.clips.shown[i-1].size {
+			t.Fatal("not sorted by size", b.clips.shown)
+		}
+	}
+	b.ui.leave()
+	b.settle()
+	b.shot("largest")
+	b.click("clips/select")
+	b.click("clip/" + b.clips.shown[0].name)
+	b.click("clip/" + b.clips.shown[1].name)
+	b.click("clip/" + b.clips.shown[2].name)
+	b.click("clip/" + b.clips.shown[2].name)
+	b.shot("select")
+	if b.player.name != "" || len(b.clips.chosen()) != 2 {
+		t.Fatal("selecting", b.clips.picked)
+	}
+	gone := b.clips.chosen()
+	b.click("pick/delete")
+	if b.sheet == nil || len(b.h.deleted) != 0 {
+		t.Fatal("deleting must ask")
+	}
+	b.shot("delete")
+	b.click("sheet/ok")
+	if len(b.h.deleted) != 2 || filepath.Base(b.h.deleted[0]) != gone[0].name || len(b.clips.all) != 3 || b.clips.picking {
+		t.Fatal(b.h.deleted, len(b.clips.all), b.clips.picking)
+	}
+	b.keyDown('A', true, false)
+	b.settle()
+	if len(b.clips.chosen()) != 3 {
+		t.Fatal("Ctrl+A")
+	}
+	b.click("pick/love")
+	for _, c := range b.clips.all {
+		if !c.Favorite {
+			t.Fatal("favorites", c)
+		}
+	}
+	b.click("clips/select")
+	b.key(keyEscape)
+	if b.clips.picking {
+		t.Fatal("Escape leaves selecting")
+	}
+}
+
+func TestRecordingCheck(t *testing.T) {
+	b := newBench(t, 1040, 700, 1, nil)
+	b.click("side/Settings")
+	b.shot("settings-check")
+	b.click("set/check/button")
+	b.shot("check0")
+	if len(b.h.asked) != 0 {
+		t.Fatal("the check must explain itself first")
+	}
+	b.click("sheet/ok")
+	b.shot("check1")
+	if b.last().Action != "test" || b.sheet == nil {
+		t.Fatal(b.last())
+	}
+	b.h.state.Check = &checkReport{Stage: "recording", Done: 9, Of: 20}
+	b.tick()
+	b.settle()
+	b.shot("check2")
+	b.click("sheet/cancel")
+	if b.h.state.Check != nil || b.sheet != nil {
+		t.Fatal("cancel")
+	}
+	// A result opens by itself, with one fix.
+	c := b.state.Config
+	c.Shape = 0
+	b.h.state.Config, b.h.state.Seconds = c, 0
+	good := clipFindings{width: 1280, height: 720, tracks: 1, shots: 20, moving: true, peaks: []float64{-8}, timed: true, end: 0.011}
+	b.h.state.Check = &checkReport{Stage: "done", Clip: "x", Lines: judge(good, c, checkLoad{1.4, 4}, 1, true)}
+	b.tick()
+	b.settle()
+	b.shot("check3")
+	b.click("sheet/ok")
+	if b.state.Config.Shape != autoShape || b.h.state.Check != nil || b.sheet != nil {
+		t.Fatal("fix", b.state.Config.Shape, b.sheet)
+	}
+	b.h.state.Check = &checkReport{Stage: "failed", Lines: []checkLine{explain("", "", c)}}
+	b.tick()
+	b.settle()
+	b.shot("check4")
+	b.key(keyEscape)
+	b.tick()
+	b.settle()
+	if b.sheet != nil {
+		t.Fatal("a seen result comes back")
+	}
+}
+
+func TestUpdateInsideStudio(t *testing.T) {
+	b := newBench(t, 1040, 700, 1, nil)
+	b.click("side/Settings")
+	b.click("part/General")
+	b.scroll("Settings").goal = 9999
+	b.settle()
+	b.click("set/update/button")
+	b.shot("update0")
+	if b.sheet == nil || b.h.state.Update.Asked {
+		t.Fatal("no answer")
+	}
+	b.h.state.Update = updateState{Stage: "available", Tag: "v9.9.9", Notes: []string{"Moving through a clip is instant", "A recording check that tells you in plain words whether picture and sound were recorded"}}
+	b.wait("found", func() bool { return b.state.Update.Stage == "available" })
+	b.shot("update1")
+	b.click("sheet/ok")
+	b.h.state.Update.Done = 31e6
+	b.wait("progress", func() bool { return b.state.Update.Done > 0 })
+	b.shot("update2")
+	b.click("update/stop")
+	b.click("sheet/ok")
+	b.click("sheet/cancel") // Hide it. The sidebar keeps count.
+	b.shot("update3")
+	b.h.state.Update.Stage = "ready"
+	b.wait("ready", func() bool { return b.state.Update.Stage == "ready" })
+	if b.sheet != nil {
+		t.Fatal("a download in the background must not interrupt")
+	}
+	b.click("side/update")
+	b.shot("update4")
+	b.click("sheet/ok")
+	q := b.last()
+	if q.Action != "install" || q.Name != "3 3" {
+		t.Fatal(q)
+	}
+	again := newBench(t, 1040, 700, 1, func(h *fakeHost) { h.state.Resume = q.Name })
+	if again.page != settingsPage || again.part != 3 {
+		t.Fatal("Studio reopens on another page")
 	}
 }
 

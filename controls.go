@@ -398,6 +398,9 @@ type sheet struct {
 	wide, tall              float32
 	body                    func(b box)
 	restore                 string
+	live                    func(s *sheet) // Updates the sheet before each frame.
+	stay                    bool           // The main button does not close it.
+	gone                    func()         // Runs when it is closed without the main button.
 }
 
 func (a *app) present(s *sheet) {
@@ -413,9 +416,12 @@ func (a *app) present(s *sheet) {
 	}
 }
 func (a *app) closeSheet() {
-	if a.sheet != nil {
-		a.sheet.open = false
-		a.ui.focusFirst = a.sheet.restore
+	if s := a.sheet; s != nil {
+		if s.open && s.gone != nil {
+			s.gone()
+		}
+		s.open = false
+		a.ui.focusFirst = s.restore
 	}
 }
 func (a *app) confirm(title, text, ok string, danger bool, yes func()) {
@@ -429,7 +435,10 @@ func (a *app) alert(message string) {
 }
 func (a *app) accept() {
 	s := a.sheet
-	a.closeSheet()
+	if !s.stay {
+		s.gone = nil
+		a.closeSheet()
+	}
 	if s.yes != nil {
 		s.yes()
 	}
@@ -440,6 +449,9 @@ func (a *app) drawSheet() {
 		return
 	}
 	u, t := a.ui, a.ui.theme
+	if s.live != nil && s.open {
+		s.live(s)
+	}
 	k := u.enter("sheet", 0, on(s.open), 0.26)
 	if !s.open && k < 0.02 {
 		a.sheet = nil

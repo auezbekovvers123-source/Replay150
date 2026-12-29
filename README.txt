@@ -1,4 +1,4 @@
-Replay150 Studio 0.2.19 Preview | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
+Replay150 Studio 0.2.20 Preview | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
 
 Quit any previous Replay150 from its tray icon before updating.
 Run Replay150-Setup.exe and confirm installation once. Free Alt+F10 if
@@ -7,7 +7,7 @@ This beta is unsigned.
 The installer writes to %LOCALAPPDATA%\Replay150 and registers Replay150
 under your Windows account's Run key.
 
-Studio 0.2.19
+Studio 0.2.20
 Open Games to give a game its own video settings. Default follows Settings.
 In Clips, click a replay to play it. Right-click it for more choices.
 The scissors trim a clip and save a copy. If a clip cannot play, open it
@@ -47,7 +47,8 @@ requires a recent stream and a decoded nonblack sample at session startup.
 A dark loading screen can delay it. Saved clips are checked for an opening
 frame. These checks cannot guarantee continuous picture or audible sound.
 The app fills short missing audio intervals with silence. An audio stall
-over two seconds restarts capture. Try a test clip after any driver change.
+over two seconds restarts capture. Run the recording
+check in Settings > Recording after any driver change.
 
 Desktop Studio
 Left-click the tray icon or launch Replay150 from the Start menu.
@@ -83,9 +84,9 @@ H.264 is the default. Optional HEVC needs compatible hardware and playback
 software. Clips lists Replay150 MP4s in the selected folder. Trim creates
 a copy at nearby keyframes. Codec support varies. Use VLC if needed.
 Optional update checks contact GitHub once when enabled, on startup and
-daily. Beta builds include beta releases. Choose Check for updates from
-the tray to download and verify Setup. Save your replay before confirming
-the restart. Existing clips, settings and sign-in preferences are retained.
+daily. Beta builds include beta releases. Choose Settings > General >
+Check for Updates to download and verify Setup. Save your replay before
+confirming the restart. Studio opens again on the same page. Existing clips, settings and sign-in preferences are retained.
 https://github.com/auezbekovvers123-source/Replay150/releases
 
 Hardware encoder
