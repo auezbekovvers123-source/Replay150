@@ -1,6 +1,6 @@
 module replay150
 
-go 1.21
+go 1.22
 
 require (
 	github.com/getlantern/context v0.0.0-20190109183933-c447772a6520 // indirect
@@ -14,5 +14,7 @@ require (
 	github.com/go-stack/stack v1.8.0 // indirect
 	github.com/moutend/go-wca v0.3.0 // indirect
 	github.com/oxtoacart/bpool v0.0.0-20190530202638-03653db5a59c // indirect
+	golang.org/x/image v0.18.0
 	golang.org/x/sys v0.1.0 // indirect
+	golang.org/x/text v0.16.0 // indirect
 )

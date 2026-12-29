@@ -2,14 +2,15 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"time"
 )
 
-const thumbWidth, thumbHeight = 352, 198
+const thumbWidth, thumbHeight = 448, 252
 const thumbBytes = thumbWidth * thumbHeight * 4
-const thumbLimit = 12
+const thumbLimit = 40
 
 type thumbnailKey struct {
 	path           string
@@ -18,6 +19,7 @@ type thumbnailKey struct {
 type thumbnail struct {
 	key    thumbnailKey
 	pixels []byte
+	pic    *picture
 }
 type thumbCache []thumbnail
 
@@ -30,6 +32,13 @@ func (c *thumbCache) get(key thumbnailKey) ([]byte, bool) {
 		}
 	}
 	return nil, false
+}
+func (c *thumbCache) look(key thumbnailKey) (*picture, bool) {
+	_, ok := c.get(key)
+	if !ok {
+		return nil, false
+	}
+	return (*c)[0].pic, true
 }
 func (c *thumbCache) add(t thumbnail) {
 	if len(*c) >= thumbLimit {
@@ -52,12 +61,17 @@ func thumbKey(dir, name string) (thumbnailKey, error) {
 }
 
 func decodeThumb(parent context.Context, key thumbnailKey, command func(context.Context, ...string) *exec.Cmd) thumbnail {
+	return decodeStill(parent, key, 0.1, thumbWidth, thumbHeight, command)
+}
+
+// decodeStill reads one picture from a clip.
+func decodeStill(parent context.Context, key thumbnailKey, at float64, w, h int, command func(context.Context, ...string) *exec.Cmd) thumbnail {
 	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()
-	cmd := command(ctx, "-nostdin", "-v", "error", "-threads", "1", "-ss", "0.1", "-i", key.path, "-map", "0:v:0", "-frames:v", "1", "-filter_threads", "1", "-vf", "scale=352:198:force_original_aspect_ratio=decrease,pad=352:198:(ow-iw)/2:(oh-ih)/2:black", "-pix_fmt", "bgra", "-c:v", "rawvideo", "-threads", "1", "-f", "rawvideo", "pipe:1")
+	cmd := command(ctx, "-nostdin", "-v", "error", "-threads", "1", "-ss", seconds(at), "-i", key.path, "-map", "0:v:0", "-frames:v", "1", "-filter_threads", "1", "-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black", w, h, w, h), "-pix_fmt", "bgra", "-c:v", "rawvideo", "-threads", "1", "-f", "rawvideo", "pipe:1")
 	data, err := cmd.Output()
-	if err != nil || len(data) != thumbBytes || ctx.Err() != nil {
-		data = nil
+	if err != nil || len(data) != w*h*4 || ctx.Err() != nil {
+		return thumbnail{key: key}
 	}
-	return thumbnail{key, data}
+	return thumbnail{key, data, &picture{w: w, h: h, pix: data}}
 }

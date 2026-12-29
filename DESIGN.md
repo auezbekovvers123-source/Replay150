@@ -1,14 +1,15 @@
 # Replay150 Studio
 
-Studio is a dark control panel for a game recorder, made of glass over soft colored light. It sits beside games, often at night.
+Studio is a control panel for a game recorder. It should feel like an app that came with the computer: calm, clear and quick.
 
-- **Layers:** the backdrop is light. Glass panels hold controls. Lists and text fields are solid dark wells, because content must be easy to read. Never put glass on a list.
-- **Glass:** `glass.go` draws it. Edges bend the backdrop, split it slightly and catch light from the top left. Keep a pane's center calm. Corners are rounded: 22px panels, full capsules for buttons, 10px fields.
-- **Type:** Segoe UI, scaled with the display. 54px for buffered time, 26px for page titles, 16px for the rest. Semibold marks titles, the primary button and the current choice. Supporting text is muted, not smaller.
-- **Color:** mint marks buffered footage, the one primary button on a page, switches that are on, the current choice and keyboard focus. Favorites borrow it. Do not add other uses.
-- **Layout:** four pages. Each is a title and up to three surfaces beside the navigation. `pages_windows.go` holds every position.
-- **States:** every button has rest, hover, pressed, disabled and keyboard focus. `TestGlassTextContrast` keeps text at 4.5:1 or better on every surface.
-- **Cost:** no live blur. A page is drawn once when it changes. Hover, switches and the save light move for well under a second (`motion_windows.go`), follow the Windows animation setting, and the timer stops when they settle. Nothing here runs in the recorder process.
-- **Window:** no Windows frame. The top and the navigation pane drag it. Minimize and Close sit at the top right.
+- **One canvas:** `ui.go`, `controls.go` and the `app*.go` files draw everything. They know nothing about Windows and run in tests. `host_windows.go` is the only part that does.
+- **Layers:** content sits on a quiet background in solid cards. Glass (live blur) is only for things that float above content: menus, the page bar while scrolling, messages and full-screen controls.
+- **Type:** Inter, four weights. Page titles are 30, card titles 26, rows 14 and notes 13. Supporting text uses a quieter color, not a tiny size.
+- **Color:** mint marks the main action, buffered footage, switches that are on, the current choice and keyboard focus. Icon tiles in settings rows carry the other colors.
+- **Icons:** Phosphor, filled. Icons sit beside words unless the meaning is universal.
+- **Settings:** a row has an icon, a name, at most one line of explanation and one control. Changes apply at once. Ask only when something would be lost, and make Cancel the default when it cannot be undone.
+- **Motion:** springs, well under half a second. Nothing moves on its own except a clip or a fresh save. Windows' animation setting is respected.
+- **Cost:** each frame is a list of shapes. Only areas that differ from the last list are repainted, and with nothing moving no frames are drawn. None of it runs in the recorder process.
+- **Access:** every control works from the keyboard and has a name. `TestTextIsReadable` keeps text at 4.5:1 or better in both themes.
 - **Sound:** short, soft and made in `sound.go`. Peaks stay near a third of full volume so a save never covers a game.
-- **Copy:** say what a button does. Every status has text. Explain a setting in one line beside it.
+- **Copy:** say what a button does. Titles use capitals for buttons and menus, sentences everywhere else.

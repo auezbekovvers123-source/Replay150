@@ -119,7 +119,7 @@ func clipDetails(all map[string]clipInfo, name string) clipInfo {
 	return own
 }
 
-const allClips, favoriteClips = "All clips", "Favorites"
+const allClips, favoriteClips = "All Clips", "Favorites"
 
 func clipMatches(v clipInfo, filter string) bool {
 	switch filter {

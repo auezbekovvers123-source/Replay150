@@ -21,7 +21,6 @@ func checkHR(v uintptr) {
 // variable whose address is passed on the heap, where it stays put.
 //
 //go:uintptrescapes
-//go:uintptrescapes
 func com(p uintptr, index int, args ...uintptr) uintptr {
 	table := *(*uintptr)(unsafe.Pointer(p))
 	f := *(*uintptr)(unsafe.Pointer(table + uintptr(index)*8))

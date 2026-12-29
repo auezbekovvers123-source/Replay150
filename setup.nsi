@@ -1,5 +1,5 @@
 Unicode true
-Name "Replay150 Studio 0.2.17 Preview"
+Name "Replay150 Studio 0.2.18 Preview"
 OutFile "Replay150-Setup.exe"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Replay150"
@@ -56,6 +56,8 @@ Section
   File "README.txt"
   File "FFmpeg.txt"
   File "FFmpeg-License.txt"
+  File "/oname=Inter-License.txt" "assets/Inter-LICENSE.txt"
+  File "/oname=Phosphor-License.txt" "assets/Phosphor-LICENSE.txt"
   Delete "$INSTDIR\Geist-License.txt" ; Shipped with the former browser view.
   File "Convert to MP4.cmd"
   ClearErrors
@@ -64,7 +66,7 @@ Section
   StrCmp $upgrading "yes" +2
   WriteRegStr HKCU "${START}" "Replay150" '"$INSTDIR\Replay150.exe"'
   WriteRegStr HKCU "${APP}" "DisplayName" "Replay150 Studio"
-  WriteRegStr HKCU "${APP}" "DisplayVersion" "0.2.17"
+  WriteRegStr HKCU "${APP}" "DisplayVersion" "0.2.18"
   WriteRegStr HKCU "${APP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   StrCmp $upgrading "yes" 0 +3
   Exec '"$INSTDIR\Replay150.exe"'
@@ -85,6 +87,8 @@ Section "Uninstall"
   Delete "$INSTDIR\README.txt"
   Delete "$INSTDIR\FFmpeg.txt"
   Delete "$INSTDIR\FFmpeg-License.txt"
+  Delete "$INSTDIR\Inter-License.txt"
+  Delete "$INSTDIR\Phosphor-License.txt"
   Delete "$INSTDIR\Geist-License.txt"
   Delete "$INSTDIR\Convert to MP4.cmd"
   Delete "$INSTDIR\Uninstall.exe"

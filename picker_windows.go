@@ -1,14 +1,10 @@
 package main
 
 import (
-	"fmt"
 	"sort"
-	"strings"
 	"syscall"
 	"unsafe"
 )
-
-const pickPage = 6
 
 var found []string
 var collectWindow = syscall.NewCallback(func(w, _ uintptr) uintptr {
@@ -56,41 +52,4 @@ func runningApps(remembered []string) []string {
 		return out[i] < out[j]
 	})
 	return out
-}
-func (d *desk) showRunning() {
-	c := d.current.Config
-	d.text(170, "Add a game")
-	if len(d.current.Games) == 0 {
-		d.text(170, "Add your first game")
-	}
-	d.text(172, fmt.Sprintf("1.  Start your game. It appears below within a second.\r\n2.  Select it and choose Add game.\r\n3.  Play, then press Alt + F%d to save the last %s.", c.SaveKey, nativeOption(3, c.Seconds)))
-	audio := "Audio recording is off."
-	if c.AudioKbps > 0 && c.Source == 0 {
-		audio = "Desktop audio is recorded and includes calls."
-	} else if c.AudioKbps > 0 {
-		audio = "Only the game's audio is recorded."
-	}
-	d.text(175, audio+" The microphone is "+strings.ToLower(nativeOption(9, c.Mic))+". Change this in Settings.")
-	previous := d.selected(171, d.running)
-	next := runningApps(d.current.Games)
-	if d.running != nil && strings.Join(next, "\n") == strings.Join(d.running, "\n") {
-		return
-	}
-	d.running = append([]string{}, next...)
-	labels := make([]string, len(next))
-	for i, path := range next {
-		labels[i] = gameLabel(path) + "\t" + path
-	}
-	d.list(171, labels)
-	for i, path := range next {
-		if path == previous {
-			send(d.controls[171], 0x186, uintptr(i), 0)
-		}
-	}
-	d.enable(len(next) > 0, 173)
-	hint := "Only apps you add are recorded, and only while they are focused."
-	if len(next) == 0 {
-		hint = "No games found yet. Start one, or press Ctrl + Alt + F" + fmt.Sprint(c.GameKey) + " inside it."
-	}
-	d.text(176, hint)
 }

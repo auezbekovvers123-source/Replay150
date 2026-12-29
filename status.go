@@ -60,15 +60,3 @@ func saveLine(last string) string {
 func fitScale(dpi, width, height int) int {
 	return max(min(dpi, (width-16)*96/900, (height-40)*96/600), 72)
 }
-
-// audioLine tidies the level text: "Peak   ·   Playback -12 dB".
-func audioLine(levels string) string {
-	head, rest, ok := strings.Cut(levels, "   ·   ")
-	if !ok {
-		return levels
-	}
-	if head == "Last peak" {
-		return "Last heard: " + rest
-	}
-	return rest
-}

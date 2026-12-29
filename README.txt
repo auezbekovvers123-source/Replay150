@@ -1,4 +1,4 @@
-Replay150 Studio 0.2.17 Preview | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
+Replay150 Studio 0.2.18 Preview | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
 
 Quit any previous Replay150 from its tray icon before updating.
 Run Replay150-Setup.exe and confirm installation once. Free Alt+F10 if
@@ -7,13 +7,14 @@ This beta is unsigned.
 The installer writes to %LOCALAPPDATA%\Replay150 and registers Replay150
 under your Windows account's Run key.
 
-Studio 0.2.17
-Open Games to customize video settings per remembered executable.
-Global fields follow Recording. Save first before changing an active profile.
-In Clips, select a replay and choose Play. Use the audio button for dual-track
-clips. Enlarge fills the page. If a clip cannot play, choose Other player in More.
+Studio 0.2.18
+Open Games to give a game its own video settings. Default follows Settings.
+In Clips, click a replay to play it. Right-click it for more choices.
+The scissors trim a clip and save a copy. If a clip cannot play, open it
+in another player from the ... menu.
 Favorites are kept by automatic cleanup. Delete uses the Recycle Bin.
-Pick a save sound in Settings, Audio and keys. It starts on.
+Pick a save sound in Settings, Sound. It starts on.
+Settings apply as you change them. Studio asks before clearing a replay.
 
 2.2 capture changes
 Source resolution keeps the initial game window size rounded down to even
@@ -33,8 +34,8 @@ samples and falling throughput trigger warnings. Static menus may trigger
 false alarms. A warning alone does not discard the recording.
 
 Reliability changes
-Settings submitted from an outdated Studio page are rejected. Discard and
-review the current choices before trying again. If your settings file
+If settings changed elsewhere, Studio shows the current ones and asks you
+to change them again. If your settings file
 is unreadable, audio defaults to off. Alt+F4 cannot be assigned.
 Notifications, hotkeys, save path and update checks keep the buffer.
 Storage lets you cap retained segment capacity. Automatic uses your
@@ -53,19 +54,16 @@ Left-click the tray icon or launch Replay150 from the Start menu.
 Closing Studio releases the window process. The tray app keeps running.
 The recorder still follows the foreground game rule. Switching to Studio
 pauses capture and keeps the previous game buffer for up to 30 seconds.
-Home shows saved history, recorder CPU and memory, and recent saves.
-Recording sets capture quality, sound, keyboard shortcuts and clip location.
-Apply commits changes and Discard drops unapplied edits.
-Clips plays a replay. Trim sets start and end points and saves a copy. Games lists registered paths.
-Use the in-game shortcut to add a game or remove it from Games.
-Updates manages automatic checks and start at sign-in.
+Home shows the replay that is ready, your latest clip and the last save.
+Settings holds quality, sound, shortcuts, appearance, the clips folder,
+updates and start at sign-in.
 Playback and microphone audio use Windows timestamps and a shared 150 ms
 reserve. A disconnected input retries every two seconds. Its track stays
 silent during reconnection while other tracks continue.
 
 Quality presets
 The Performance, Balanced and Quality buttons change resolution,
-frame rate and bitrate. Apply settings to save. Alt + F1 through F12 (except F4)
+frame rate and bitrate. Alt + F1 through F12 (except F4)
 saves and Ctrl + Alt + F1 through F12 (except F4) registers a game, with one key
 chosen per action. Other apps may reserve keys. Windows settings and
 Do Not Disturb can suppress save notifications. The tray retains the

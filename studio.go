@@ -23,7 +23,7 @@ var trimBusy = make(chan bool, 1)
 
 func (q request) commit(current settings, save func(settings) error) error {
 	if q.base != current {
-		return fmt.Errorf("Settings changed elsewhere. Reopen Studio, then apply again.")
+		return fmt.Errorf("Settings changed elsewhere. Your change was not saved. Try it again.")
 	}
 	return save(q.cfg)
 }

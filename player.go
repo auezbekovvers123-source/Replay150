@@ -247,6 +247,7 @@ func (p *player) open(path string, w, h int) {
 		}
 		if err != nil {
 			p.state, p.err = playFailed, err
+			go p.notify()
 			return
 		}
 		p.facts = facts
@@ -340,6 +341,7 @@ func (p *player) watchPicture(r *playRun, c *exec.Cmd, w, h, fps int) {
 			r.cancel()
 		}
 		p.mu.Unlock()
+		p.notify()
 	}
 	pipe, err := c.StdoutPipe()
 	if err == nil {
@@ -393,6 +395,7 @@ func (p *player) watchPicture(r *playRun, c *exec.Cmd, w, h, fps int) {
 			p.state, p.paused = playEnded, true
 			p.mu.Unlock()
 			r.cancel()
+			p.notify()
 			return
 		}
 		p.mu.Unlock()
