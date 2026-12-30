@@ -24,7 +24,7 @@ func checkUpdates(u *updater, asked bool) {
 		return
 	}
 	if tag := u.check(); tag != "" && !asked {
-		systray.Notify("Replay150 "+strings.TrimPrefix(tag, "v")+" is available", "Open Studio to install it.", true)
+		systray.Notify("PlayItBack "+strings.TrimPrefix(tag, "v")+" is available", "Open Studio to install it.", true)
 	}
 }
 

@@ -185,7 +185,7 @@ func (s updateState) percent() string {
 }
 func (a *app) updateRow() row {
 	up := a.state.Update
-	r := row{id: "set/update", icon: "download", tint: 0x3f82f7ff, title: "Replay150 " + currentVersion, note: "Settings and clips stay when you update", button: "Check for Updates", click: func() { a.sync(panelRequest{Action: "update"}) }}
+	r := row{id: "set/update", icon: "download", tint: 0x3f82f7ff, title: "PlayItBack " + currentVersion, note: "Settings and clips stay when you update", button: "Check for Updates", click: func() { a.sync(panelRequest{Action: "update"}) }}
 	switch up.Stage {
 	case "checking":
 		r.button, r.off = "Checking…", true
@@ -211,7 +211,7 @@ func (a *app) showUpdate() {
 		},
 		live: func(s *sheet) {
 			up := a.state.Update
-			name := "Replay150 " + strings.TrimPrefix(up.Tag, "v")
+			name := "PlayItBack " + strings.TrimPrefix(up.Tag, "v")
 			s.text, s.ok, s.cancel, s.tall, s.gone = "", "", "Close", 40, nil
 			switch up.Stage {
 			case "checking":
@@ -226,16 +226,16 @@ func (a *app) showUpdate() {
 				s.title, s.cancel, s.tall = "Downloading "+name, "Hide", 58
 			case "ready":
 				s.title, s.ok, s.cancel, s.tall = name+" is ready", "Restart and Update", "Later", 0
-				s.text = "Replay150 closes for a few seconds and opens here again. Settings and clips stay."
+				s.text = "PlayItBack closes for a few seconds and opens here again. Settings and clips stay."
 				if a.state.Seconds > 0 {
 					s.text += fmt.Sprintf(" The %s that is ready to save is cleared, so save it first if you want it.", clock(a.state.Seconds))
 				}
 			case "installing":
-				s.title, s.text, s.tall = "Updating", "Replay150 opens again in a moment.", 0
+				s.title, s.text, s.tall = "Updating", "PlayItBack opens again in a moment.", 0
 			case "failed":
 				s.title, s.text, s.ok, s.tall = "The update did not work", up.Problem, "Try Again", 0
 			default:
-				s.title, s.ok, s.cancel, s.tall = "Replay150 is up to date", "OK", "", 0
+				s.title, s.ok, s.cancel, s.tall = "PlayItBack is up to date", "OK", "", 0
 				s.text = "You have the newest version, " + strings.TrimPrefix(currentVersion, "v") + "."
 			}
 		},

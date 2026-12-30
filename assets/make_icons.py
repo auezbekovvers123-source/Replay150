@@ -1,4 +1,4 @@
-"""Draws the Replay150 logo and writes every icon file that uses it.
+"""Draws the PlayItBack logo and writes every icon file that uses it.
 
 Run from the repository root after a change to the logo or the version:
     python3 assets/make_icons.py
@@ -80,7 +80,7 @@ def version_info(version):
     a=[int(x) for x in version.split('.')]+[0]
     ms,ls=a[0]<<16|a[1],a[2]<<16|a[3]
     fixed=struct.pack('<13I',0xfeef04bd,0x10000,ms,ls,ms,ls,0x3f,0,0x40004,1,0,0,0)
-    said={'FileDescription':'Replay150 Studio','ProductName':'Replay150 Studio','FileVersion':version,'ProductVersion':version,'InternalName':'Replay150','OriginalFilename':'Replay150.exe'}
+    said={'FileDescription':'PlayItBack','ProductName':'PlayItBack','FileVersion':version,'ProductVersion':version,'InternalName':'Replay150','OriginalFilename':'Replay150.exe'}
     strings=[node(k,w(v),text=1,size=len(v)+1) for k,v in said.items()]
     return node('VS_VERSION_INFO',fixed,[node('StringFileInfo',kids=[node('040904b0',kids=strings,text=1)],text=1),node('VarFileInfo',kids=[node('Translation',struct.pack('<HH',0x409,1200))],text=1)])
 def syso(path,sizes,icons,version):

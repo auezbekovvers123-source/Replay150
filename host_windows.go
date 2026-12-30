@@ -908,14 +908,14 @@ func nativeStudio() {
 	}
 	x, y := int(work.left)+max((wide_-width)/2, 0), int(work.top)+max((tall-height)/2, 0)
 	s.at = rect{int32(x), int32(y), int32(x + width), int32(y + height)}
-	w := win("CreateWindowExW", 0xc0000, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide("Replay150 Studio"))), windowStyle, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0, 0, instance, 0)
+	w := win("CreateWindowExW", 0xc0000, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide("PlayItBack"))), windowStyle, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0, 0, instance, 0)
 	if w == 0 {
 		panic("Windows could not create the window")
 	}
 	s.w = w
 	win("SendMessageW", w, 0x80, 1, wc.icon) // The taskbar asks the window first.
 	win("SendMessageW", w, 0x80, 0, wc.small)
-	s.proxy = win("CreateWindowExW", 0, uintptr(unsafe.Pointer(wide("STATIC"))), uintptr(unsafe.Pointer(wide("Replay150 Studio"))), 0x50000000, 0, 0, 0, 0, w, 0, instance, 0)
+	s.proxy = win("CreateWindowExW", 0, uintptr(unsafe.Pointer(wide("STATIC"))), uintptr(unsafe.Pointer(wide("PlayItBack"))), 0x50000000, 0, 0, 0, 0, w, 0, instance, 0)
 	// Layered, see-through to the mouse, not in the taskbar and never active.
 	s.shade = win("CreateWindowExW", 0x080800a0, uintptr(unsafe.Pointer(wide("STATIC"))), 0, 0x80000000, 0, 0, 0, 0, 0, 0, instance, 0)
 	s.stillness()

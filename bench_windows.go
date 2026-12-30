@@ -21,7 +21,7 @@ import (
 var ff = filepath.Join(os.Getenv("LOCALAPPDATA"), "Replay150", "ffmpeg.exe")
 
 func message(s string, flags uintptr) uintptr {
-	ret, _, _ := ui.NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(wide(s))), uintptr(unsafe.Pointer(wide("Replay150 Benchmark"))), flags)
+	ret, _, _ := ui.NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(wide(s))), uintptr(unsafe.Pointer(wide("PlayItBack Benchmark"))), flags)
 	return ret
 }
 func must(e error) {
@@ -56,7 +56,7 @@ var cpuConvert, direct [9]bool
 func run(round, id int, dir string) (v result) {
 	v.Round = round
 	v.Mode = modes[id]
-	title := fmt.Sprintf("Replay150    /    Round %d of 3    /    %s    /    Esc to stop", round, v.Mode)
+	title := fmt.Sprintf("PlayItBack    /    Round %d of 3    /    %s    /    Esc to stop", round, v.Mode)
 	if round == 0 {
 		title = "Checking capture   /   " + v.Mode
 	}
@@ -230,11 +230,11 @@ func main() {
 		}
 	}()
 	if _, e := os.Stat(ff); e != nil {
-		panic("Install Replay150 first. The benchmark uses its bundled FFmpeg.")
+		panic("Install PlayItBack first. The benchmark uses its bundled FFmpeg.")
 	}
 	h, _, _ := syscall.NewLazyDLL("kernel32.dll").NewProc("OpenMutexW").Call(0x100000, 0, uintptr(unsafe.Pointer(wide("Local\\Replay150Solo"))))
 	if h != 0 {
-		panic("Quit Replay150 from the tray first to keep the baseline clean.")
+		panic("Quit PlayItBack from the tray first to keep the baseline clean.")
 	}
 	choice := message("Run the full test with desktop audio?\n\nYes   Full 150-second replays, about 72 minutes. Includes calls and notifications. No microphone.\nNo   Quick video-only test, about 11 minutes.\nCancel   Exit.\n\nPlug in, close other recorders and keep the tunnel focused. Esc stops the test. Temporary clips are removed on exit. Reports stay in Videos.", 0x123)
 	if choice != 6 && choice != 7 {

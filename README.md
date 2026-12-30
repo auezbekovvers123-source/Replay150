@@ -1,6 +1,8 @@
-# Replay150 Studio 0.2.23 Preview
+# PlayItBack 0.2.24 Preview
 
 Save the last 2 minutes and 30 seconds of gameplay as an MP4.
+
+PlayItBack was called Replay150 before 0.2.24. The installer, the app folder and the clips folder keep that name so updates, settings and clips carry over.
 
 **[Download from Releases](https://github.com/auezbekovvers123-source/Replay150/releases)** · [Report a bug](https://github.com/auezbekovvers123-source/Replay150/issues/new?template=bug_report.yml) · [Known issues](https://github.com/auezbekovvers123-source/Replay150/issues)
 
@@ -34,11 +36,11 @@ Titles, games and favorites live locally in clips.json. If that file is damaged,
 
 While a game records, the check that decodes a few sample pictures backs off from every 25 seconds to every 100 seconds when footage is healthy. These checks run at idle CPU priority. The effect on frame times has not been measured.
 
-**Playing on a stretched resolution?** Windows captures the picture before your display stretches it. With **Settings → Recording → Picture shape** on **Automatic**, Replay150 notices a stretched screen and saves replays the way you see them. Settings from earlier versions stay as they were, so choose Automatic once if you upgraded. You can also set the shape for a single game on the Games page.
+**Playing on a stretched resolution?** Windows captures the picture before your display stretches it. With **Settings → Recording → Picture shape** on **Automatic**, PlayItBack notices a stretched screen and saves replays the way you see them. Settings from earlier versions stay as they were, so choose Automatic once if you upgraded. You can also set the shape for a single game on the Games page.
 
 **Does it work on this PC?** Choose **Settings → Recording → Recording check**, then play for 20 seconds. Studio tells you whether picture and sound were recorded, whether they line up, and gives an estimate of what recording costs your game.
 
-**Does your game feel slower while recording?** Try **Settings → Recording → Capture → Whole screen (beta)**. By default Windows hands over the game's own window. Whole screen reads the finished picture of your display instead, which can lower input lag. You can also choose it for a single game in **Games**. The effect depends on your PC and has not been measured. To compare, run **Recording check** with each method while you play. The result names the method and estimates what it costs. It needs a fullscreen game on a screen connected to the graphics card that encodes. Otherwise Replay150 records the window as before. It records everything shown on top of the game, such as notifications and overlays. Recording stops when the game loses focus, usually within a second, and the last two seconds are thrown away so your desktop stays out of the replay. Nothing is injected into the game with either method.
+**Does your game feel slower while recording?** Try **Settings → Recording → Capture → Whole screen (beta)**. By default Windows hands over the game's own window. Whole screen reads the finished picture of your display instead, which can lower input lag. You can also choose it for a single game in **Games**. The effect depends on your PC and has not been measured. To compare, run **Recording check** with each method while you play. The result names the method and estimates what it costs. It needs a fullscreen game on a screen connected to the graphics card that encodes. Otherwise PlayItBack records the window as before. It records everything shown on top of the game, such as notifications and overlays. Recording stops when the game loses focus, usually within a second, and the last two seconds are thrown away so your desktop stays out of the replay. Nothing is injected into the game with either method.
 
 **Leaving the game for a moment** no longer breaks the replay. Recording of the game window and the chosen sound continues for up to about three seconds, then stops. It stops at once when you pause or minimize the game, or when you use Whole screen.
 
@@ -58,7 +60,7 @@ Desktop and microphone capture follow Windows default device changes. Switching 
 
 Open Settings → Recording → Adaptive frame rate. The default is Off. Applying capture settings clears the current buffer. Save any wanted footage first.
 
-When enabled, Replay150 measures completed video seconds against elapsed time. Two consecutive 12-second intervals below 80% speed lower capture from 60 or 45 FPS to 30, or from 30 to 24. At 24 FPS nothing changes. This can ease recording load at the cost of less smooth motion. It does not measure in-game FPS or change game settings, resolution, or bitrate.
+When enabled, PlayItBack measures completed video seconds against elapsed time. Two consecutive 12-second intervals below 80% speed lower capture from 60 or 45 FPS to 30, or from 30 to 24. At 24 FPS nothing changes. This can ease recording load at the cost of less smooth motion. It does not measure in-game FPS or change game settings, resolution, or bitrate.
 
 Five intervals at 95% speed or higher trigger one recovery attempt per buffer. A second slowdown keeps the lower rate until a fresh buffer starts. Tests and pending saves defer changes. The recorder restarts capture to switch rates, so a brief gap is possible. Completed segments remain in the replay. Home shows the actual recording FPS.
 
@@ -82,7 +84,7 @@ On hybrid systems Auto prefers direct GPU capture when AMD needs CPU conversion 
 
 ## Preview changes in 0.2.4
 
-- Left-click the tray icon or launch Replay150 from Start to open the native Windows dashboard. Right-click for quick controls.
+- Left-click the tray icon or launch PlayItBack from Start to open the native Windows dashboard. Right-click for quick controls.
 - Check buffer history, recorder CPU and memory use, adjust recording settings, manage games and check for updates. Open clips in your default player or save trimmed copies.
 - Closing Studio exits the window process. The tray recorder stays active and follows the foreground game rule. Switching away from a game pauses capture and retains history for up to 30 seconds.
 - Timestamped playback and microphone buffers allow 150 ms for late packets. Missing inputs retry independently and output silence until available. The recorder retries failed video capture while the game stays focused, with delays capped at 20 seconds.
@@ -102,7 +104,7 @@ On hybrid systems Auto prefers direct GPU capture when AMD needs CPU conversion 
 
 [Download the separate benchmark for Windows x64](https://raw.githubusercontent.com/auezbekovvers123-source/Replay150/be527727d84e2b6060d33c436bd8527f42f28989/Replay150-Benchmark-v4.exe)
 
-Install Replay150 first, quit it from the tray and run the benchmark. Choose **No** for the quick video-only test (about 11 minutes) or **Yes** for the full 150-second test with desktop audio (about 72 minutes). Full mode includes desktop calls and notifications. Temporary clips are removed on normal exit.
+Install PlayItBack first, quit it from the tray and run the benchmark. Choose **No** for the quick video-only test (about 11 minutes) or **Yes** for the full 150-second test with desktop audio (about 72 minutes). Full mode includes desktop calls and notifications. Temporary clips are removed on normal exit.
 
 Both modes compare NVENC and AMF at 720p30, 720p60, 1080p30 and 1080p60. Reports include frame times, save times and system resource readings where supported. Look in **Videos → Replay150 Benchmarks** for the HTML and JSON reports. Results include a comparison with the previous compatible report when available. Restart Replay150 after benchmarking to refresh Auto.
 
@@ -113,7 +115,7 @@ Both modes compare NVENC and AMF at 720p30, 720p60, 1080p30 and 1080p60. Reports
 3. With your game focused, press **Ctrl+Alt+F9** once. Return to the game after confirming. Repeat for each new game.
 4. Press **Alt+F10** to save what has buffered so far. Find clips in **Videos → Replay150**. If another recorder uses that shortcut, change it in Studio.
 
-**Privacy** — Replay150 captures the game window while a remembered game is focused, including visible overlays. Desktop audio includes calls and notifications. The mic is off by default. Restoring defaults asks for confirmation before re-enabling desktop audio.
+**Privacy** — PlayItBack captures the game window while a remembered game is focused, including visible overlays. Desktop audio includes calls and notifications. The mic is off by default. Restoring defaults asks for confirmation before re-enabling desktop audio.
 
 Open Studio from the tray to change quality, frame rate, duration or audio. To remove the app, quit it and use **Windows Settings → Apps → Installed apps**. Clips and preferences stay on disk.
 

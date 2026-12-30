@@ -201,5 +201,5 @@ func (a *app) limit(n int) {
 		set()
 		return
 	}
-	a.confirm(fmt.Sprintf("Keep at most %d GB of clips?", n), "After your next save, Replay150 can permanently delete older clips it made, including test clips. Favorites stay. Move anything else you want to keep to another folder first.", "Turn On", true, set)
+	a.confirm(fmt.Sprintf("Keep at most %d GB of clips?", n), "After your next save, PlayItBack can permanently delete older clips it made, including test clips. Favorites stay. Move anything else you want to keep to another folder first.", "Turn On", true, set)
 }

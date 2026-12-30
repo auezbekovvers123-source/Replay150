@@ -1,4 +1,4 @@
-# Replay150 Studio 0.2.23 Preview
+# PlayItBack 0.2.24 Preview
 
 The Windows x64 build was cross-compiled on Linux. No Windows hardware measurements were collected.
 
@@ -16,13 +16,13 @@ Tests cover settings, encoder argument generation, audio clock catch-up, silent 
 2. Switch away for ten seconds and return to the same game. Save after five more seconds and confirm footage from both sides of the switch. Check the private desktop is absent. Focus detection polls once per second.
 3. Save three clips quickly. Verify distinct names, opening and closing frames, durations and sound. Check a fourth request reports a full queue if all slots are occupied.
 4. Change only the notification preference and confirm the buffered duration persists. Open a second Studio page, change audio in the first and confirm stale edits cannot restore it in the other.
-5. Compare the same warm game benchmark three times each with Replay150 closed, NVENC active and AMF active. Keep power, resolution, FPS and graphics settings identical. Compare median FPS, 1% lows, memory and frame-time spikes while saving.
+5. Compare the same warm game benchmark three times each with PlayItBack closed, NVENC active and AMF active. Keep power, resolution, FPS and graphics settings identical. Compare median FPS, 1% lows, memory and frame-time spikes while saving.
 6. Before a stable release test extended play, sleep and resume, disconnected audio devices, unavailable folders, storage exhaustion, exclusive fullscreen and driver recovery. Inspect capture.log and verify actual saved media.
 
 7. With a remembered game focused, move between monitors and resume from sleep. Verify fresh footage, successful playback and separate microphone audio after reconnecting USB headphones. Check that static menus do not restart FFmpeg.
 8. Test Settings > General with a disposable clip folder. Check that cleanup is off by default, confirmation can be cancelled, and unrelated files, earlier clips and trims stay untouched. Inspect the exported JSON for private information. Unplug and reconnect at 60 FPS with battery saver on, then off.
 
-## 0.2.23 Studio checks
+## 0.2.24 Studio checks
 
 - Register two games. Set Source and 60 FPS on one, leave the other global. Restart, verify inheritance, change the inactive profile and confirm the active buffer survives. Check game switching and reset.
 - At 100%, 125% and 150% Windows scaling, navigate by keyboard. Check a large library, rapid scrolling, deletion during preview, changing folders and closing Studio during decoding.
@@ -31,6 +31,7 @@ Tests cover settings, encoder argument generation, audio clock catch-up, silent 
 - Save in two games and check the game, length and filter. Rename, favorite and delete a clip, including one that is playing. Restore it from the Recycle Bin and confirm its title returns.
 - Alt+Tab to another program for two seconds and return. Capture.log must show no new start and the clip no gap. Stay away for ten seconds: recording must stop after about three.
 - In a fullscreen game, compare Capture on Game window, on Whole screen and with recording paused: FPS, 1% lows and input delay. Settings must say that the whole screen is recorded. Check colors, a stretched resolution and the mouse pointer against a window clip.
+- Update from 0.2.22 or 0.2.23. Start must list PlayItBack once and no Replay150. Settings, games, clips and the sign-in choice must be unchanged.
 - After setup, the taskbar, Start menu, Task Manager and the installed apps list must show the logo, not a blank program icon. Check a pinned taskbar button from an older version too.
 - Set Capture to Whole screen for one game only. Another game must still use its window.
 - If Windows refused the whole screen, close and reopen the game. It must be tried again.
@@ -84,7 +85,7 @@ after relaunch. Repeat with startup enabled and with an active trim.
 
 ## Native Studio 2.3
 
-- Launch Replay150 from Start, then click the tray icon twice. Expect a single Studio window. Right-click still opens the tray menu.
+- Launch PlayItBack from Start, then click the tray icon twice. Expect a single Studio window. Right-click still opens the tray menu.
 - Close Studio and check Task Manager. The window process should exit while the tray recorder remains. Sign out and back in to check background-only startup.
 - Open Settings, make an edit, then change another setting from the tray. Changing the outdated page should show a message, then the current settings.
 - Check keyboard navigation, a saved clip in the default player, a trimmed copy, removing a remembered game and startup preferences. Test at different display scales.

@@ -1,13 +1,16 @@
-Replay150 Studio 0.2.23 Preview | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
+PlayItBack 0.2.24 Preview | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
 
-Quit any previous Replay150 from its tray icon before updating.
+PlayItBack was called Replay150 before 0.2.24. The installer, app folder and
+clips folder keep that name so updates, settings and clips carry over.
+
+Quit any previous copy of Replay150 or PlayItBack from its tray icon before updating.
 Run Replay150-Setup.exe and confirm installation once. Free Alt+F10 if
 NVIDIA Instant Replay uses it. No OBS or admin account required.
 This beta is unsigned.
-The installer writes to %LOCALAPPDATA%\Replay150 and registers Replay150
+The installer writes to %LOCALAPPDATA%\Replay150 and registers PlayItBack
 under your Windows account's Run key.
 
-Studio 0.2.23
+Studio 0.2.24
 Open Games to give a game its own video settings. Default follows Settings.
 In Clips, click a replay to play it. Right-click it for more choices.
 The scissors trim a clip and save a copy. If a clip cannot play, open it
@@ -55,7 +58,7 @@ over two seconds restarts capture. Run the recording
 check in Settings > Recording after any driver change.
 
 Desktop Studio
-Left-click the tray icon or launch Replay150 from the Start menu.
+Left-click the tray icon or launch PlayItBack from the Start menu.
 Closing Studio releases the window process. The tray app keeps running.
 The recorder still follows the foreground game rule. Switching to Studio
 pauses capture and keeps the previous game buffer for up to 30 seconds.
@@ -85,7 +88,7 @@ editor to mix both. Microphone permission for desktop apps is needed.
 These Windows audio features are experimental. Test before relying on them.
 
 H.264 is the default. Optional HEVC needs compatible hardware and playback
-software. Clips lists Replay150 MP4s in the selected folder. Trim creates
+software. Clips lists PlayItBack MP4s in the selected folder. Trim creates
 a copy at nearby keyframes. Codec support varies. Use VLC if needed.
 Optional update checks contact GitHub once when enabled, on startup and
 daily. Beta builds include beta releases. Choose Settings > General >
@@ -101,7 +104,7 @@ a Radeon GPU with hardware H.264 encoding and a current driver with AMF.
 Both hardware paths need Windows testing. There is no software encoder.
 
 Settings
-Right-click Replay150 in the tray and open Settings. The checked options
+Right-click PlayItBack in the tray and open Settings. The checked options
 are saved automatically in %LOCALAPPDATA%\Replay150\settings.json.
 Save before changing capture settings. Only recording or buffer changes
 clear the buffer. Saved files and game registrations stay in place.
@@ -149,8 +152,8 @@ buffers and application resources. Check frame times and 1% lows with and
 without capture in the same game. Live Windows performance is unverified.
 
 Uninstall
-Quit Replay150 from the tray. In Windows Settings > Apps > Installed apps,
-uninstall Replay150 Studio. Settings and saved clips are retained.
+Quit PlayItBack from the tray. In Windows Settings > Apps > Installed apps,
+uninstall PlayItBack. Settings and saved clips are retained.
 
 Build from source with Go for Windows amd64 in the source directory
 go build -buildvcs=false -ldflags="-H windowsgui -s -w" -o Replay150.exe .

@@ -33,7 +33,7 @@ type reel struct {
 
 func reelCount(length float64) int { return min(max(int(length+0.5), 12), reelMost) }
 
-// Only key frames are decoded. Replay150 writes one every second.
+// Only key frames are decoded. PlayItBack writes one every second.
 func reelArgs(path string, length float64, count int) []string {
 	return []string{"-nostdin", "-v", "error", "-threads", "2", "-discard", "nokey", "-skip_frame", "nokey", "-i", path, "-map", "0:v:0", "-an",
 		"-vf", fmt.Sprintf("fps=%d/%s:start_time=0,scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black", count, seconds(length), reelWide, reelTall, reelWide, reelTall),

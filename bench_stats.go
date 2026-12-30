@@ -92,7 +92,7 @@ func (r *report) recommend() {
 	}
 }
 
-const reportPage = `<!doctype html><meta charset=utf-8><title>Replay150 · Benchmark</title>
+const reportPage = `<!doctype html><meta charset=utf-8><title>PlayItBack · Benchmark</title>
 <style>body{background:#101418;color:#edf2f6;font:16px system-ui;max-width:1100px;margin:5vh auto;padding:24px}h1{letter-spacing:-1px}small,th{color:#9cb2bf}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:10px;border-bottom:1px solid #303943}td:nth-child(2){text-align:left}meter{accent-color:#5ef0ce;width:90px}b{color:#68dcca}em{color:#ffb484}</style>
 <small>REPLAY150 &nbsp; / &nbsp; DIRECTX 11 &nbsp; / &nbsp; 1920 × 1080</small>
 <h1>{{.Renderer}}</h1><p>Benchmark v7 · {{if .Full}}150 s with desktop audio{{else}}15 s without audio{{end}}. Paths show requested processing. Drivers may copy frames across GPUs.</p><p>Detected {{range .GPUs}} · {{.}}{{end}}</p>

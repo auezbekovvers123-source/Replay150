@@ -89,7 +89,7 @@ func (a *app) gamesPage(view box) {
 	})
 }
 func (a *app) removeGame(path string) {
-	a.confirm("Remove "+gameLabel(path)+"?", "Replay150 stops recording it and forgets its custom settings. Your saved clips stay.", "Remove", true, func() {
+	a.confirm("Remove "+gameLabel(path)+"?", "PlayItBack stops recording it and forgets its custom settings. Your saved clips stay.", "Remove", true, func() {
 		if a.sync(panelRequest{Action: "remove", Name: path}) {
 			a.game = ""
 			a.turn++

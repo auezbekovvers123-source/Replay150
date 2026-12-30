@@ -23,7 +23,7 @@ var kernel = syscall.NewLazyDLL("kernel32.dll")
 var user = syscall.NewLazyDLL("user32.dll")
 
 func ask(s string, flags uintptr) bool {
-	r, _, _ := user.NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr(s))), uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("Replay150"))), flags)
+	r, _, _ := user.NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr(s))), uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("PlayItBack"))), flags)
 	return r == 6
 }
 func exists(p string) bool { _, e := os.Stat(p); return e == nil }
@@ -83,7 +83,7 @@ func main() {
 	exe, err := os.Executable()
 	check(err)
 	if exe != installed {
-		if !ask("Install Replay150 and start automatically at every sign-in?\n\nIn each game press Ctrl+Alt+F9 once to remember its executable. On battery or AC, focused games are buffered in RAM. Defaults include all desktop sound, calls included, mic off and Alt+F10 to save. Updates keep existing settings.\n\nRadeon users should select Settings > Encoder > AMD Radeon (AMF) in the tray.", 36) {
+		if !ask("Install PlayItBack and start automatically at every sign-in?\n\nIn each game press Ctrl+Alt+F9 once to remember its executable. On battery or AC, focused games are buffered in RAM. Defaults include all desktop sound, calls included, mic off and Alt+F10 to save. Updates keep existing settings.\n\nRadeon users should select Settings > Encoder > AMD Radeon (AMF) in the tray.", 36) {
 			return
 		}
 		check(os.MkdirAll(home, 0755))
@@ -100,7 +100,7 @@ func main() {
 	}
 	check(os.MkdirAll(clips, 0755))
 	keepCrash(join(home, "recorder-crash.txt"))
-	writeLog("Replay150 %s started", currentVersion)
+	writeLog("PlayItBack %s started", currentVersion)
 
 	systray.Run(ready, func() {})
 }
@@ -290,7 +290,7 @@ func ready() {
 	setLast := func(text string) { lastText = text; last.SetTitle(text) }
 	var lastGame, lastProblem string
 	var started time.Time
-	native := systray.AddMenuItem("Open Replay150 Studio", "")
+	native := systray.AddMenuItem("Open PlayItBack", "")
 	save := systray.AddMenuItem("Save replay     Alt+F10", "")
 	folder := systray.AddMenuItem("Open clips", "")
 	pause := systray.AddMenuItem("Pause and clear buffer", "")
@@ -339,7 +339,7 @@ func ready() {
 	}
 	forget := systray.AddMenuItem("Forget all games", "")
 	forgetAll := make(chan bool, 1)
-	quit := systray.AddMenuItem("Quit Replay150", "")
+	quit := systray.AddMenuItem("Quit PlayItBack", "")
 	var s *session
 	var target, failed uintptr
 	var recent *session
@@ -350,12 +350,12 @@ func ready() {
 		if label != shown {
 			shown = label
 			state.SetTitle(label)
-			systray.SetTooltip("Replay150 | " + label)
+			systray.SetTooltip("PlayItBack | " + label)
 		}
 	}
 	stop := func() {
 		if s != nil {
-			s.kill("stopped by Replay150")
+			s.kill("stopped by PlayItBack")
 			<-s.done
 			writeLog("capture stopped after %.1f s, %d s buffered", time.Since(s.begun).Seconds(), s.buffered())
 			s = nil
@@ -660,7 +660,7 @@ func ready() {
 		select {
 		case msg := <-cleanupEvents:
 			logEvent(msg)
-			systray.Notify("Replay150 storage", msg, true)
+			systray.Notify("PlayItBack storage", msg, true)
 		case done := <-reports:
 			report = done
 			for _, l := range done.Lines {

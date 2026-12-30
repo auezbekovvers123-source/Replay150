@@ -1,4 +1,4 @@
-# Replay150 Studio
+# PlayItBack
 
 Studio is a control panel for a game recorder. It should feel like an app that came with the computer: calm, clear and quick.
 

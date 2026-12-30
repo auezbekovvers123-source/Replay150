@@ -139,7 +139,7 @@ func judge(f clipFindings, c settings, load checkLoad, pace float64, stretched b
 	case c.AudioKbps == 0:
 		add(checkNote, "Sound is off", "Clips are saved without sound.", "")
 	case f.tracks == 0:
-		add(checkBad, "No sound in the clip", "The sound track is missing. Restart Replay150 and check again.", "")
+		add(checkBad, "No sound in the clip", "The sound track is missing. Restart PlayItBack and check again.", "")
 	case f.peaks[0] < quiet && c.Source == 1:
 		add(checkBad, "The sound is silent", "Game-only sound did not work with this game. Record everything you hear instead.", "source")
 	case f.peaks[0] < quiet:
@@ -155,7 +155,7 @@ func judge(f clipFindings, c settings, load checkLoad, pace float64, stretched b
 		if gap <= 120 {
 			add(checkGood, "Sound and picture line up", fmt.Sprintf("Both tracks start and end within %d ms.", gap), "")
 		} else {
-			add(checkBad, "Sound and picture drift apart", fmt.Sprintf("The tracks are %d ms apart. Restart Replay150 and check again.", gap), "")
+			add(checkBad, "Sound and picture drift apart", fmt.Sprintf("The tracks are %d ms apart. Restart PlayItBack and check again.", gap), "")
 		}
 	}
 	if pace > 0 && pace < 0.9 {

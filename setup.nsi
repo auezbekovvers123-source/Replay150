@@ -1,5 +1,5 @@
 Unicode true
-Name "Replay150 Studio 0.2.23 Preview"
+Name "PlayItBack 0.2.24 Preview"
 OutFile "Replay150-Setup.exe"
 Icon "app.ico"
 UninstallIcon "app.ico"
@@ -17,7 +17,7 @@ UninstPage instfiles
   System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\Replay150Solo") p.r0'
   StrCmp $0 0 ready
   System::Call 'kernel32::CloseHandle(p r0)'
-  MessageBox MB_OK "Quit Replay150 from the system tray and try again."
+  MessageBox MB_OK "Quit PlayItBack from the system tray and try again."
   Abort
   ready:
 !macroend
@@ -29,7 +29,7 @@ Function .onInit
   StrCpy $upgrading "yes"
   ${GetParameters} $0
   StrCmp $0 "/UPDATE" waitForExit
-  MessageBox MB_OKCANCEL "Update Replay150 and keep your sign-in preference, settings and clips?" IDOK waitForExit
+  MessageBox MB_OKCANCEL "Update PlayItBack and keep your sign-in preference, settings and clips?" IDOK waitForExit
   Abort
   waitForExit:
   StrCpy $1 100
@@ -41,11 +41,11 @@ Function .onInit
   IntOp $1 $1 - 1
   IntCmp $1 0 blocked blocked retry
   blocked:
-  MessageBox MB_RETRYCANCEL "Quit Replay150 from the tray, then click Retry." IDRETRY waitForExit
+  MessageBox MB_RETRYCANCEL "Quit PlayItBack from the tray, then click Retry." IDRETRY waitForExit
   Abort
   fresh:
   !insertmacro CheckRunning
-  MessageBox MB_OKCANCEL "Install Replay150 and start it at sign-in?$\r$\n$\r$\nReplay150 opens after setup so you can pick your games. Only those games are recorded, including on battery. Press Alt+F10 to save.$\r$\n$\r$\nDesktop audio is on by default and includes calls. The microphone is off.$\r$\n$\r$\nRadeon users should select AMD AMF in tray settings." IDOK approved
+  MessageBox MB_OKCANCEL "Install PlayItBack and start it at sign-in?$\r$\n$\r$\nPlayItBack opens after setup so you can pick your games. Only those games are recorded, including on battery. Press Alt+F10 to save.$\r$\n$\r$\nDesktop audio is on by default and includes calls. The microphone is off.$\r$\n$\r$\nRadeon users should select AMD AMF in tray settings." IDOK approved
   Abort
   approved:
 FunctionEnd
@@ -64,11 +64,12 @@ Section
   File "Convert to MP4.cmd"
   ClearErrors
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\Replay150.lnk" "$INSTDIR\Replay150.exe" "--open"
+  Delete "$SMPROGRAMS\Replay150.lnk" ; The name before 0.2.24.
+  CreateShortcut "$SMPROGRAMS\PlayItBack.lnk" "$INSTDIR\Replay150.exe" "--open"
   StrCmp $upgrading "yes" +2
   WriteRegStr HKCU "${START}" "Replay150" '"$INSTDIR\Replay150.exe"'
-  WriteRegStr HKCU "${APP}" "DisplayName" "Replay150 Studio"
-  WriteRegStr HKCU "${APP}" "DisplayVersion" "0.2.23"
+  WriteRegStr HKCU "${APP}" "DisplayName" "PlayItBack"
+  WriteRegStr HKCU "${APP}" "DisplayVersion" "0.2.24"
   WriteRegStr HKCU "${APP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${APP}" "DisplayIcon" "$INSTDIR\Replay150.exe"
   System::Call 'shell32::SHChangeNotify(i 0x8000000, i 0, p 0, p 0)' ; Shows the new icon without signing out.
@@ -85,7 +86,7 @@ Section "Uninstall"
   StrCpy $INSTDIR "$LOCALAPPDATA\Replay150"
   DeleteRegValue HKCU "${START}" "Replay150"
   DeleteRegKey HKCU "${APP}"
-  Delete "$SMPROGRAMS\Replay150.lnk"
+  Delete "$SMPROGRAMS\PlayItBack.lnk"
   Delete "$INSTDIR\Replay150.exe"
   Delete "$INSTDIR\ffmpeg.exe"
   Delete "$INSTDIR\README.txt"

@@ -345,7 +345,7 @@ func (a *app) sidebar() {
 	u.rim(b, sideRound, 1, t.rimTop, t.rimLow)
 	a.lights()
 	u.image(logo(), box{b.x + 14, 54, 28, 28}, 0, 0, true)
-	u.text("Replay150", box{b.x + 48, 54, b.w - 56, 28}, a.st(semibold, 15, t.text), startSide)
+	u.text("PlayItBack", box{b.x + 48, 54, b.w - 56, 28}, a.st(semibold, 15, t.text), startSide)
 	y := float32(98)
 	spot := u.spring("side/at", float32(a.page), 0.3)
 	u.fill(box{b.x + 8, y + spot*40, b.w - 16, 36}, 9, t.hover)

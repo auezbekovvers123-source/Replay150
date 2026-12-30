@@ -18,7 +18,7 @@ body:
   - type: input
     id: system
     attributes:
-      label: Replay150 version, Windows build, GPU and encoder
+      label: PlayItBack version, Windows build, GPU and encoder
   - type: textarea
     id: errors
     attributes:

@@ -1,4 +1,4 @@
-name: Replay150 development checks
+name: PlayItBack development checks
 on:
   push:
     branches: [dev/0.2.10-studio, claude/sharp-cray-6dlece]
@@ -39,7 +39,7 @@ jobs:
           sha256sum Replay150-Setup.exe Replay150-Benchmark.exe > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Replay150-0.2.23-preview
+          name: Replay150-0.2.24-preview
           path: |
             Replay150-Setup.exe
             Replay150-Benchmark.exe
@@ -79,7 +79,7 @@ jobs:
       - if: steps.plan.outputs.go == 'yes'
         uses: actions/download-artifact@v4
         with:
-          name: Replay150-0.2.23-preview
+          name: Replay150-0.2.24-preview
           path: package
       - if: steps.plan.outputs.go == 'yes'
         env:
@@ -92,7 +92,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Replay150-Setup.exe Replay150-Benchmark.exe SHA256SUMS.txt
-          git diff --cached --quiet || git commit -qm "Stage tested Replay150 Studio $TAG installer and benchmark"
+          git diff --cached --quiet || git commit -qm "Stage tested PlayItBack $TAG installer and benchmark"
           git push origin HEAD:downloads
           base="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$(git rev-parse HEAD)"
           hash=$(sha256sum Replay150-Setup.exe | cut -d' ' -f1)
@@ -100,10 +100,10 @@ jobs:
           curl -fsSL --retry 5 --retry-all-errors --max-time 120 "$base/Replay150-Setup.exe" -o public.exe
           echo "$hash  public.exe" | sha256sum -c -
           {
-            printf '[Download Replay150 Setup for Windows 11 x64](%s/Replay150-Setup.exe)\n\n' "$base"
+            printf '[Download PlayItBack Setup for Windows 11 x64](%s/Replay150-Setup.exe)\n\n' "$base"
             printf 'Installer SHA-256 — `%s`\n\n' "$hash"
-            printf 'Already on 0.2.x? Choose **Check for updates** in the tray. Save your replay before restarting. From a legacy 2.x build, quit Replay150 and run Setup once by hand.\n\n'
+            printf 'Already on 0.2.x? Choose **Check for updates** in the tray. Save your replay before restarting. From a legacy 2.x build, quit PlayItBack and run Setup once by hand.\n\n'
             cat "source/release-notes/$TAG.md"
             printf '\n[Optional standalone benchmark](%s/Replay150-Benchmark.exe) · [Checksums](%s/SHA256SUMS.txt)\n' "$base" "$base"
           } > body.md
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Replay150 Studio ${TAG#v} Preview" --notes-file body.md
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "PlayItBack ${TAG#v} Preview" --notes-file body.md

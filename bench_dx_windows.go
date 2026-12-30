@@ -55,7 +55,7 @@ func graphics() {
 	ui.NewProc("SetProcessDPIAware").Call()
 	adapter := gpu()
 	defer com(adapter, 2)
-	hwnd, _, _ = ui.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(wide("STATIC"))), uintptr(unsafe.Pointer(wide("Replay150 Benchmark"))), 0x10ca0000, 12, 12, 1152, 680, 0, 0, 0, 0)
+	hwnd, _, _ = ui.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(wide("STATIC"))), uintptr(unsafe.Pointer(wide("PlayItBack Benchmark"))), 0x10ca0000, 12, 12, 1152, 680, 0, 0, 0, 0)
 	if hwnd == 0 {
 		panic("Window creation failed")
 	}
