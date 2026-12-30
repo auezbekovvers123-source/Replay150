@@ -459,7 +459,9 @@ func ready() {
 	// Whole-screen capture, when chosen and possible.
 	var grab, plannedGrab desk
 	var grabNote string
-	refused := map[string]int{} // Failed starts by game. After three its window is captured.
+	refused := map[string]refusal{} // After three its window is captured, until the game is opened again.
+	var viewGame string             // The game that screenView was read for.
+	var returning bool              // The game came back, rather than changed while recording.
 	queue := func(a *session, sample bool) (saved string) {
 		if pending >= cap(jobs) {
 			tell("Replay queue full", "Three saves in progress. Try again shortly.", failedTone())
@@ -768,7 +770,7 @@ func ready() {
 						target = 0
 					}
 					if plannedGame == q.Name {
-						plannedGame = ""
+						plannedGame, viewGame = "", ""
 						failed = 0
 						attempts = 0
 					}
@@ -815,11 +817,9 @@ func ready() {
 			result.Effective = cfg
 			result.Testing = test != nil
 			result.Check, result.Update, result.Stretched = report, updates.look(), screen[0] != 0
-			if cfg.Grab == 1 {
-				result.Grab = grabNote
-				if s != nil && s.desk.on {
-					result.Grab = "Recording the whole screen now"
-				}
+			result.Grab = grabNote
+			if s != nil && s.desk.on {
+				result.Grab = "Recording the whole screen now"
 			}
 			if result.Resume = place; place != "" {
 				place = "" // Told once.
@@ -899,14 +899,19 @@ func ready() {
 			effective := selected
 			effective.FPS = batteryFPS(selected.FPS, cfg.BatterySaver, unplugged)
 			if h != 0 {
-				if now := viewOf(h); now != screenView || !screenSure && time.Since(screenRead) > 3*time.Second {
+				if r := refused[game]; r.pid != 0 && r.pid != processOf(h) { // Opened again, so it gets another chance.
+					delete(refused, game)
+					viewGame = ""
+				}
+				if now := viewOf(h); now != screenView || game != viewGame || !screenSure && time.Since(screenRead) > 3*time.Second {
 					screenSure = now == screenView
-					screen, screenView, screenRead = screenStretch(h), now, time.Now()
-					if cfg.Grab == 1 {
+					screen, screenView, viewGame, screenRead = screenStretch(h), now, game, time.Now()
+					grab, grabNote = desk{}, ""
+					if selected.Grab == 1 {
 						grab, grabNote = deskFor(h)
 					}
 				}
-				if cfg.Grab == 1 && grab.on && refused[game] >= 3 {
+				if grab.on && refused[game].count >= 3 {
 					grab, grabNote = desk{}, "Windows refused the whole screen for this game, so its window is recorded"
 				}
 				if game != plannedGame || grab != plannedGrab {
@@ -950,6 +955,7 @@ func ready() {
 				if leaving != nil {
 					leaving.forget(2)
 				}
+				returning = h != target
 				target = h
 				failed = 0
 			}
@@ -961,7 +967,12 @@ func ready() {
 				failed = 0
 			}
 			// A returning game often switches the screen a moment after its window appears.
-			if h != 0 && s == nil && recent != nil && recent.game == game && (recent.screen != effective.screen || recent.desk != effective.desk) && unsettled < 3 {
+			// A change while recording only gets a moment to finish.
+			settle := 1
+			if returning {
+				settle = 3
+			}
+			if h != 0 && s == nil && recent != nil && recent.game == game && (recent.screen != effective.screen || recent.desk != effective.desk) && unsettled < settle {
 				unsettled++
 				screenView = view{}
 				continue
@@ -1017,12 +1028,13 @@ func ready() {
 						index = 0 // Every encoder failed, so start over rather than stay on the last one.
 					}
 					if s.desk.on && !s.verified {
-						refused[game]++
+						r := refusal{processOf(target), refused[game].count + 1}
 						retry = time.Now().Add(time.Second) // Often the game is only just switching the screen.
 						if time.Since(started) > 15*time.Second {
-							refused[game] = 3 // It ran without a usable picture.
+							r.count = 3 // It ran without a usable picture.
 						}
-						if refused[game] >= 3 {
+						refused[game] = r
+						if r.count >= 3 {
 							failed, attempts = 0, 0
 							writeLog("whole screen refused, recording the game window instead")
 						}
@@ -1156,6 +1168,7 @@ func ready() {
 					report = &checkReport{Stage: "recording", Done: min(n, test.length), Of: test.length}
 					if n >= test.length && s.buffered() >= test.length {
 						checkedPace, checkedConfig = test.pace(s.ring), selected
+						checkedConfig.desk = s.desk
 						checkedConfig.FPS = s.fps
 						endTest()
 						if name := queue(s, true); name != "" {

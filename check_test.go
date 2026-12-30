@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -69,5 +70,19 @@ func TestRecordingCheckFindsProblems(t *testing.T) {
 	}
 	if l := explain("No frames | try borderless window", "", c); !strings.Contains(l.Text, "borderless") {
 		t.Error(l)
+	}
+}
+
+func TestCheckNamesCapture(t *testing.T) {
+	good := clipFindings{width: 1280, height: 720, shots: 5, moving: true}
+	c := defaults
+	c.AudioKbps, c.Grab = 0, 1
+	text := func() string { return fmt.Sprint(judge(good, c, checkLoad{1, 3}, 1, false)) }
+	if got := text(); !strings.Contains(got, "from the game window") || !strings.Contains(got, "Whole screen was not used") {
+		t.Fatal(got)
+	}
+	c.desk.on = true
+	if got := text(); !strings.Contains(got, "from the whole screen") || !strings.Contains(got, "Recording the whole screen used 3%") || strings.Contains(got, "not used") {
+		t.Fatal(got)
 	}
 }

@@ -1,4 +1,4 @@
-# Replay150 Studio 0.2.22 Preview
+# Replay150 Studio 0.2.23 Preview
 
 The Windows x64 build was cross-compiled on Linux. No Windows hardware measurements were collected.
 
@@ -22,7 +22,7 @@ Tests cover settings, encoder argument generation, audio clock catch-up, silent 
 7. With a remembered game focused, move between monitors and resume from sleep. Verify fresh footage, successful playback and separate microphone audio after reconnecting USB headphones. Check that static menus do not restart FFmpeg.
 8. Test Settings > General with a disposable clip folder. Check that cleanup is off by default, confirmation can be cancelled, and unrelated files, earlier clips and trims stay untouched. Inspect the exported JSON for private information. Unplug and reconnect at 60 FPS with battery saver on, then off.
 
-## 0.2.22 Studio checks
+## 0.2.23 Studio checks
 
 - Register two games. Set Source and 60 FPS on one, leave the other global. Restart, verify inheritance, change the inactive profile and confirm the active buffer survives. Check game switching and reset.
 - At 100%, 125% and 150% Windows scaling, navigate by keyboard. Check a large library, rapid scrolling, deletion during preview, changing folders and closing Studio during decoding.
@@ -31,6 +31,10 @@ Tests cover settings, encoder argument generation, audio clock catch-up, silent 
 - Save in two games and check the game, length and filter. Rename, favorite and delete a clip, including one that is playing. Restore it from the Recycle Bin and confirm its title returns.
 - Alt+Tab to another program for two seconds and return. Capture.log must show no new start and the clip no gap. Stay away for ten seconds: recording must stop after about three.
 - In a fullscreen game, compare Capture on Game window, on Whole screen and with recording paused: FPS, 1% lows and input delay. Settings must say that the whole screen is recorded. Check colors, a stretched resolution and the mouse pointer against a window clip.
+- After setup, the taskbar, Start menu, Task Manager and the installed apps list must show the logo, not a blank program icon. Check a pinned taskbar button from an older version too.
+- Set Capture to Whole screen for one game only. Another game must still use its window.
+- If Windows refused the whole screen, close and reopen the game. It must be tried again.
+- On AMD Radeon, compare the colors of a new clip with the game and with an older clip.
 - With Whole screen, Alt+Tab away and save. Nothing but the game may be in the clip. Try windowed mode, a second screen and a laptop whose screen runs on another graphics chip: each must record the window instead and say why.
 - Press the save shortcut right after a clear event. The event must be in the clip.
 - Compare frame-time spikes with 0.2.20 in the same scene, with sound and microphone on.

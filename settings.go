@@ -187,7 +187,7 @@ func (c settings) args(hwnd uintptr, origin time.Time) []string {
 			filter += ",hwdownload,format=nv12"
 		}
 	} else if c.Encoder == radeon {
-		filter += ",scale_d3d11=format=nv12"
+		filter += ",scale_d3d11=format=nv12," + gpuColors
 	}
 	if c.Encoder == compatibility && !c.desk.on {
 		filter += ",hwdownload,format=bgra,format=nv12"
@@ -237,8 +237,11 @@ func (c settings) args(hwnd uintptr, origin time.Time) []string {
 	return append(a, "-pat_period", "9999", "-f", "mpegts", "pipe:1")
 }
 
-// deskSize scales the whole screen on the graphics card. The result is labeled as
-// what the card produces. Without that, players would read it as RGB.
+// scale_d3d11 turns RGB into limited-range video but keeps the RGB label.
+// Players would then show the wrong colors.
+const gpuColors = "setparams=range=tv:colorspace=bt470bg:color_primaries=bt709:color_trc=iec61966-2-1"
+
+// deskSize scales the whole screen on the graphics card.
 func (c settings) deskSize() string {
 	tall := "trunc(ih/2)*2"
 	if c.Height != 0 {
@@ -248,7 +251,7 @@ func (c settings) deskSize() string {
 	if to := c.stretch(); to[0] != 0 {
 		shape = fmt.Sprintf("%d/%d", to[0], to[1])
 	}
-	return fmt.Sprintf("scale_d3d11=width=trunc(%s*%s/2)*2:height=%s:format=nv12,setparams=range=tv:colorspace=bt470bg:color_primaries=bt709:color_trc=iec61966-2-1", tall, shape, tall)
+	return fmt.Sprintf("scale_d3d11=width=trunc(%s*%s/2)*2:height=%s:format=nv12,", tall, shape, tall) + gpuColors
 }
 
 func (c settings) recording() settings {

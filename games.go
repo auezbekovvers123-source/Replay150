@@ -26,6 +26,17 @@ func current() (uintptr, string) {
 	return h, path
 }
 
+// refusal counts failed whole-screen starts for one run of a game.
+type refusal struct {
+	pid   uint32
+	count int
+}
+
+func processOf(h uintptr) (pid uint32) {
+	getPID.Call(h, uintptr(unsafe.Pointer(&pid)))
+	return pid
+}
+
 // processPath is the normalized executable identity used for games and profiles.
 func processPath(h uintptr) string {
 	var pid uint32

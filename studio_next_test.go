@@ -104,3 +104,18 @@ func TestThumbnailDecode(t *testing.T) {
 		t.Fatal("missing file")
 	}
 }
+
+func TestOlderGameSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "profiles.json")
+	os.WriteFile(path, []byte(`{"c:\\\\a.exe":[{"Set":false,"Value":0},{"Set":true,"Value":60},{},{},{},{}]}`), 0600)
+	game := `c:\\a.exe`
+	m := readProfiles(path, map[string]bool{game: true})
+	if c := m.effective(game, defaults); c.FPS != 60 || c.Grab != 0 {
+		t.Fatal(m, c)
+	}
+	p := m[game]
+	p[6] = override{true, 1}
+	if m, err := m.change(path, game, m[game], p); err != nil || m.effective(game, defaults).Grab != 1 || m.effective("other", defaults).Grab != 0 {
+		t.Fatal(m, err)
+	}
+}

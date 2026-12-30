@@ -126,7 +126,10 @@ func judge(f clipFindings, c settings, load checkLoad, pace float64, stretched b
 	case !f.moving:
 		add(checkNote, "The picture did not move", "Recorded at "+size+", but nothing changed. Check again while you play a match.", "")
 	default:
-		add(checkGood, "Picture recorded", fmt.Sprintf("%s at %d FPS.", size, c.FPS), "")
+		add(checkGood, "Picture recorded", fmt.Sprintf("%s at %d FPS, from the %s.", size, c.FPS, c.captured()), "")
+	}
+	if c.Grab == 1 && !c.desk.on {
+		add(checkNote, "Whole screen was not used", "The game window was recorded instead. Settings, Recording shows why while the game is open.", "")
 	}
 	if stretched && c.Shape == 0 && f.shots > 0 {
 		add(checkNote, "Your screen is stretched", "The clip is not, so the game looks narrower in it.", "shape")
@@ -162,7 +165,7 @@ func judge(f clipFindings, c settings, load checkLoad, pace float64, stretched b
 	case load.GPU >= 0:
 		// The share of graphics time that FFmpeg used is the best guess without a tool inside the game.
 		cost := max(load.GPU, 1)
-		text := fmt.Sprintf("Estimate: up to %.0f of every 100 FPS. Recording used %.0f%% of the graphics card and %.1f%% of the processor.", cost, load.GPU, max(load.CPU, 0))
+		text := fmt.Sprintf("Estimate: up to %.0f of every 100 FPS. Recording the %s used %.0f%% of the graphics card and %.1f%% of the processor.", cost, c.captured(), load.GPU, max(load.CPU, 0))
 		switch {
 		case cost < 6:
 			add(checkGood, "Small effect on the game", text, "")
@@ -175,6 +178,14 @@ func judge(f clipFindings, c settings, load checkLoad, pace float64, stretched b
 		add(checkNote, "Effect on the game is unclear", fmt.Sprintf("Recording used %.1f%% of the processor. Windows did not report its graphics use.", load.CPU), "")
 	}
 	return lines
+}
+
+// captured names the capture method that made a clip, so two checks can be compared.
+func (c settings) captured() string {
+	if c.desk.on {
+		return "whole screen"
+	}
+	return "game window"
 }
 func encoderFix(c settings) string {
 	if c.Encoder != automatic {

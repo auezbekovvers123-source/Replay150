@@ -1,6 +1,8 @@
 Unicode true
-Name "Replay150 Studio 0.2.22 Preview"
+Name "Replay150 Studio 0.2.23 Preview"
 OutFile "Replay150-Setup.exe"
+Icon "app.ico"
+UninstallIcon "app.ico"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Replay150"
 SetCompressor zlib
@@ -66,8 +68,10 @@ Section
   StrCmp $upgrading "yes" +2
   WriteRegStr HKCU "${START}" "Replay150" '"$INSTDIR\Replay150.exe"'
   WriteRegStr HKCU "${APP}" "DisplayName" "Replay150 Studio"
-  WriteRegStr HKCU "${APP}" "DisplayVersion" "0.2.22"
+  WriteRegStr HKCU "${APP}" "DisplayVersion" "0.2.23"
   WriteRegStr HKCU "${APP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKCU "${APP}" "DisplayIcon" "$INSTDIR\Replay150.exe"
+  System::Call 'shell32::SHChangeNotify(i 0x8000000, i 0, p 0, p 0)' ; Shows the new icon without signing out.
   StrCmp $upgrading "yes" 0 +3
   Exec '"$INSTDIR\Replay150.exe"'
   Goto +2

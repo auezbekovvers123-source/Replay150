@@ -207,10 +207,9 @@ func (a *app) welcome(view box) {
 		w := min(view.w-64, 520)
 		x := view.x + (view.w-w)/2
 		y := top + 56
-		tile := box{x + (w-76)/2, y, 76, 76}
-		u.shadow(tile, 19, 24, 8, t.accent.fade(0.35))
-		u.shade(tile, 19, mixInk(t.accent, 0xffffffff, 0.25), t.accent)
-		u.icon("play", box{tile.x + 3, tile.y, tile.w, tile.h}, 38, t.onAccent)
+		tile := box{x + (w-84)/2, y - 4, 84, 84}
+		u.shadow(tile.inset(4, 4), 20, 24, 8, t.accent.fade(0.3))
+		u.image(logo(), tile, 0, 0, true)
 		y += 96
 		u.text("Add your first game", box{x, y, w, 38}, a.st(display, 28, t.text), middle)
 		y += 44

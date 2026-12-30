@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -914,6 +913,8 @@ func nativeStudio() {
 		panic("Windows could not create the window")
 	}
 	s.w = w
+	win("SendMessageW", w, 0x80, 1, wc.icon) // The taskbar asks the window first.
+	win("SendMessageW", w, 0x80, 0, wc.small)
 	s.proxy = win("CreateWindowExW", 0, uintptr(unsafe.Pointer(wide("STATIC"))), uintptr(unsafe.Pointer(wide("Replay150 Studio"))), 0x50000000, 0, 0, 0, 0, w, 0, instance, 0)
 	// Layered, see-through to the mouse, not in the taskbar and never active.
 	s.shade = win("CreateWindowExW", 0x080800a0, uintptr(unsafe.Pointer(wide("STATIC"))), 0, 0x80000000, 0, 0, 0, 0, 0, 0, instance, 0)
@@ -939,22 +940,12 @@ func nativeStudio() {
 	}
 }
 
-// ownIcon makes a window icon from the embedded tray artwork.
+// ownIcon makes a window icon from the logo.
 func ownIcon(size int) uintptr {
-	best, at := 0, -1
-	for i := 0; i < int(live[4]); i++ {
-		n := int(live[6+i*16])
-		if n == 0 {
-			n = 256
-		}
-		if at < 0 || best < size && n > best || n >= size && n < best {
-			best, at = n, 6+i*16
-		}
-	}
-	if at < 0 {
+	data, n := iconImage(logoIcon, size)
+	if n == 0 {
 		return 0
 	}
-	count, from := binary.LittleEndian.Uint32(live[at+8:]), binary.LittleEndian.Uint32(live[at+12:])
-	return win("CreateIconFromResourceEx", uintptr(unsafe.Pointer(&live[from])), uintptr(count), 1, 0x30000, uintptr(min(size, best)), uintptr(min(size, best)), 0)
+	return win("CreateIconFromResourceEx", uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)), 1, 0x30000, uintptr(min(size, n)), uintptr(min(size, n)), 0)
 }
 func stack() string { b := make([]byte, 16<<10); return string(b[:runtime.Stack(b, false)]) }

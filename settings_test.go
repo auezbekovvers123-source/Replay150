@@ -80,7 +80,7 @@ func TestRadeon(t *testing.T) {
 		c.AudioKbps = audio
 		c.Encoder = radeon
 		amd := strings.Join(c.args(456, time.Now()), " ")
-		for _, want := range []string{"vendor_id=0x1002", ",scale_d3d11=format=nv12[v]", "=30", "-c:v h264_amf", "-g 30", "-rc cbr", "hwnd=456:"} {
+		for _, want := range []string{"vendor_id=0x1002", ",scale_d3d11=format=nv12,setparams=range=tv:colorspace=bt470bg:", "=30", "-c:v h264_amf", "-g 30", "-rc cbr", "hwnd=456:"} {
 			if !strings.Contains(amd, want) {
 				t.Fatal(amd)
 			}

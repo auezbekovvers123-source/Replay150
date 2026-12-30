@@ -1,4 +1,4 @@
-Replay150 Studio 0.2.22 Preview | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
+Replay150 Studio 0.2.23 Preview | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
 
 Quit any previous Replay150 from its tray icon before updating.
 Run Replay150-Setup.exe and confirm installation once. Free Alt+F10 if
@@ -7,7 +7,7 @@ This beta is unsigned.
 The installer writes to %LOCALAPPDATA%\Replay150 and registers Replay150
 under your Windows account's Run key.
 
-Studio 0.2.22
+Studio 0.2.23
 Open Games to give a game its own video settings. Default follows Settings.
 In Clips, click a replay to play it. Right-click it for more choices.
 The scissors trim a clip and save a copy. If a clip cannot play, open it
@@ -15,7 +15,7 @@ in another player from the ... menu.
 Favorites are kept by automatic cleanup. Delete uses the Recycle Bin.
 Pick a save sound in Settings, Sound. It starts on.
 If a fullscreen game feels slower while recording, try Settings, Recording,
-Capture, Whole screen (beta). It also records anything on top of the game.
+Capture, Whole screen (beta), or choose it for one game in Games. It also records anything on top of the game.
 Settings apply as you change them. Studio asks before clearing a replay.
 Leaving a game keeps recording its window and sound for up to three
 seconds, so a brief switch does not break the replay. Minimizing stops it.

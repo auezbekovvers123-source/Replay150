@@ -117,7 +117,7 @@ func (a *app) gamePage(view box) {
 		looks := []struct {
 			name, icon string
 			tint       ink
-		}{{"Resolution", "monitor", 0x3f82f7ff}, {"Frame rate", "gauge", 0x2aa58aff}, {"Bitrate", "pulse", 0xe0793bff}, {"Encoder", "cpu", 0x8a63e8ff}, {"Video format", "film", 0x6d7380ff}, {"Picture shape", "aspect", 0x7a68eeff}}
+		}{{"Resolution", "monitor", 0x3f82f7ff}, {"Frame rate", "gauge", 0x2aa58aff}, {"Bitrate", "pulse", 0xe0793bff}, {"Encoder", "cpu", 0x8a63e8ff}, {"Video format", "film", 0x6d7380ff}, {"Picture shape", "aspect", 0x7a68eeff}, {"Capture", "record", 0x2f8fd8ff}}
 		for i, f := range profileFields {
 			standard := "Default (" + nativeOption(f, *values[f]) + ")"
 			value := standard
@@ -133,7 +133,11 @@ func (a *app) gamePage(view box) {
 			}})
 		}
 		y += a.group(x, y, wide, rows)
-		y += a.footnote("Default follows Settings. Anything you change here is used for this game only.", x, y, wide)
+		foot := "Default follows Settings. Anything you change here is used for this game only."
+		if a.state.Profiles.effective(path, global).Grab == 1 {
+			foot += " Whole screen also records anything shown on top of the game, such as notifications."
+		}
+		y += a.footnote(foot, x, y, wide)
 		y += 24
 		if now != (videoProfile{}) {
 			a.button("game/reset", "Use Defaults", box{x, y, 136, 36}, buttonLook{}, func() { a.profile(path, -1, override{}) })

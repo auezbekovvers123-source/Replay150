@@ -91,7 +91,7 @@ func (a *app) recordingPart(x float32, y *float32, w float32, section func(strin
 	}
 	section("", []row{{id: "set/check", icon: "record", tint: 0xd9483fff, title: "Recording check", note: "Records your game for a few seconds and tells you if everything works", button: "Check…", off: len(a.state.Games) == 0 || a.state.Paused, click: a.checkRecording}}, "")
 	grab := a.pick(17, "monitor", 0x2f8fd8ff, "Capture", "Whole screen can lower input lag in fullscreen games")
-	foot := "Try Whole screen if a game feels slower while recording. It also records anything shown on top of the game, such as notifications."
+	foot := "Try Whole screen if a game feels slower while recording. You can also choose it for one game in Games. It records anything shown on top of the game, such as notifications."
 	if c.Grab == 1 && a.state.Grab != "" {
 		grab.note = a.state.Grab
 	}
