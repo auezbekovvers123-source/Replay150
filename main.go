@@ -70,6 +70,10 @@ func main() {
 		nativeStudio()
 		return
 	}
+	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "--benchmark") {
+		labMain(os.Args[1:])
+		return
+	}
 	mutex, _, e := kernel.NewProc("CreateMutexW").Call(0, 0, uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("Local\\Replay150Solo"))))
 	if mutex == 0 {
 		check(fmt.Errorf("Cannot check for another recorder: %v", e))
