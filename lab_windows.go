@@ -518,7 +518,7 @@ func (l *lab) end(s *session) {
 // try finds an encoder that works for one way of capturing.
 func (l *lab) try(arm int, encoders []int) (string, error) {
 	why := "No encoder fits this screen's graphics card."
-	for _, e := range encoders {
+	for _, e := range usable(encoders) {
 		l.encoder[arm] = e
 		// Leaving the game for a moment is not the encoder's fault, and a game can
 		// refuse the whole screen while it is still switching.
@@ -533,7 +533,7 @@ func (l *lab) try(arm int, encoders []int) (string, error) {
 			}
 			labWhy(&b, s)
 			why = b.Problem
-			if arm != armScreen && l.focused() {
+			if arm != armScreen && l.focused() || s != nil && scalerRefused(s.encoder, s.said.String()) {
 				break
 			}
 			time.Sleep(2 * time.Second)

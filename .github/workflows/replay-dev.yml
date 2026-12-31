@@ -41,7 +41,7 @@ jobs:
           sha256sum Replay150-Setup.exe Replay150-Benchmark.exe > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: PlayItBack-3.3.0
+          name: PlayItBack-3.3.1
           path: |
             Replay150-Setup.exe
             Replay150-Benchmark.exe
@@ -127,7 +127,7 @@ jobs:
       - if: steps.plan.outputs.go == 'yes'
         uses: actions/download-artifact@v4
         with:
-          name: PlayItBack-3.3.0
+          name: PlayItBack-3.3.1
           path: package
       - if: steps.plan.outputs.go == 'yes'
         env:

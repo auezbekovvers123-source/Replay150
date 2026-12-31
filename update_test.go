@@ -9,12 +9,12 @@ import (
 )
 
 func TestUpdateVersion(t *testing.T) {
-	for _, tag := range []string{"v3.3.1-beta.1", "v3.3.1", "v3.4.0", "v4.0.0"} {
+	for _, tag := range []string{"v3.3.2-beta.1", "v3.3.2", "v3.4.0", "v4.0.0"} {
 		if !later(tag, currentVersion) {
 			t.Fatal(tag)
 		}
 	}
-	for _, tag := range []string{"v2.1.0-beta.1", "v2.2.0-beta.1", "v2.3.0-beta.1", currentVersion, "v3.2.0", "v3.1.2", "v3.1.1", "v3.1.0", "v3.0.0", "v0.2.24", "v0.2.23", "v0.2.22", "v0.2.21", "v0.2.20", "v0.2.19", "v0.2.18", "v0.2.17", "v0.2.16", "v0.2.15", "v0.2.14", "v0.2.13", "v0.2.12", "v0.2.11", "v0.2.10", "v0.2.9", "v0.2.4-beta.3", "v3.0.0-x", "v3.0.0-beta.01"} {
+	for _, tag := range []string{"v2.1.0-beta.1", "v2.2.0-beta.1", "v2.3.0-beta.1", currentVersion, "v3.3.0", "v3.2.0", "v3.1.2", "v3.1.1", "v3.1.0", "v3.0.0", "v0.2.24", "v0.2.23", "v0.2.22", "v0.2.21", "v0.2.20", "v0.2.19", "v0.2.18", "v0.2.17", "v0.2.16", "v0.2.15", "v0.2.14", "v0.2.13", "v0.2.12", "v0.2.11", "v0.2.10", "v0.2.9", "v0.2.4-beta.3", "v3.0.0-x", "v3.0.0-beta.01"} {
 		if later(tag, currentVersion) {
 			t.Fatal(tag)
 		}

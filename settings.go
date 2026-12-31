@@ -183,9 +183,6 @@ func (c settings) args(hwnd uintptr, origin time.Time) []string {
 	if c.desk.on {
 		device = fmt.Sprintf("d3d11va=gpu:%d", c.desk.adapter)
 		filter = fmt.Sprintf("ddagrab=output_idx=%d:framerate=%d:draw_mouse=%d,%s,%s", c.desk.output, c.FPS, c.Cursor, timing, c.deskSize())
-		if c.Encoder == compatibility {
-			filter += ",hwdownload,format=nv12"
-		}
 	} else if c.Encoder == radeon {
 		filter += ",scale_d3d11=format=nv12," + gpuColors
 	}
@@ -241,7 +238,8 @@ func (c settings) args(hwnd uintptr, origin time.Time) []string {
 // Players would then show the wrong colors.
 const gpuColors = "setparams=range=tv:colorspace=bt470bg:color_primaries=bt709:color_trc=iec61966-2-1"
 
-// deskSize scales the whole screen on the graphics card.
+// deskSize scales the whole screen on the graphics card. Some AMD drivers refuse
+// scale_d3d11, so each AMD encoder gets there another way and one always remains.
 func (c settings) deskSize() string {
 	tall := "trunc(ih/2)*2"
 	if c.Height != 0 {
@@ -251,7 +249,16 @@ func (c settings) deskSize() string {
 	if to := c.stretch(); to[0] != 0 {
 		shape = fmt.Sprintf("%d/%d", to[0], to[1])
 	}
-	return fmt.Sprintf("scale_d3d11=width=trunc(%s*%s/2)*2:height=%s:format=nv12,", tall, shape, tall) + gpuColors
+	wide := fmt.Sprintf("trunc(%s*%s/2)*2", tall, shape)
+	switch {
+	case c.Encoder == directAMF && c.Height == 0 && shape == "iw/ih":
+		return "null" // The encoder takes the screen as it is.
+	case c.Encoder == directAMF:
+		return fmt.Sprintf("vpp_amf=w=%s:h=%s:format=nv12:color_profile=bt601:out_color_range=studio,", wide, tall) + gpuColors
+	case c.Encoder == compatibility:
+		return fmt.Sprintf("hwdownload,format=bgra,scale=w=%s:h=%s:out_color_matrix=bt601:out_range=tv,format=nv12,", wide, tall) + gpuColors
+	}
+	return fmt.Sprintf("scale_d3d11=width=%s:height=%s:format=nv12,", wide, tall) + gpuColors
 }
 
 func (c settings) recording() settings {

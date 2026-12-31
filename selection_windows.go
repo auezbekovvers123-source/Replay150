@@ -10,7 +10,8 @@ import (
 var detectOnce sync.Once
 
 func detectGPUs() { defer func() { recover() }(); a := gpu(); com(a, 2) }
-func encoderPlan(c settings) []int {
+func encoderPlan(c settings) []int { return usable(planFor(c)) }
+func planFor(c settings) []int {
 	if c.Encoder != automatic {
 		return plan(c, false, false, localReport{})
 	}

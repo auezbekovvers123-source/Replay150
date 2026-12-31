@@ -199,7 +199,7 @@ func TestWholeScreenCapture(t *testing.T) {
 					t.Fatal(part, got)
 				}
 			}
-			if strings.Contains(got, "gfxcapture") || strings.Contains(got, "vendor_id") || strings.Contains(got, "bgra") || strings.Contains(got, "hwdownload") != (e == compatibility) || strings.Count(got, "scale_d3d11") != 1 {
+			if strings.Contains(got, "gfxcapture") || strings.Contains(got, "vendor_id") || strings.Contains(got, "hwdownload,format=bgra,scale=") != (e == compatibility) || strings.Contains(got, "scale_d3d11") != (e == 0 || e == radeon) || strings.Contains(got, "vpp_amf") != (e == directAMF) {
 				t.Fatal(got)
 			}
 		}
@@ -210,20 +210,38 @@ func TestWholeScreenCapture(t *testing.T) {
 		screen   [2]int
 		in, want string
 	}{{720, [2]int{}, "2560x1440", "1280,720"}, {720, [2]int{16, 9}, "1280x960", "1280,720"}, {0, [2]int{}, "1366x767", "1366,766"}, {0, [2]int{16, 9}, "1280x960", "1706,960"}, {1080, [2]int{}, "2560x1080", "2560,1080"}} {
-		c.Height, c.screen = x.height, x.screen
-		file := filepath.Join(t.TempDir(), "x.mkv")
-		filter := strings.NewReplacer("scale_d3d11=", "scale=", ":format=nv12", ",format=nv12").Replace(c.deskSize())
-		if out, err := ff("-v", "error", "-f", "lavfi", "-i", "testsrc2=s="+x.in+":d=0.2", "-vf", filter, "-c:v", "libx264", "-preset", "ultrafast", file).CombinedOutput(); err != nil {
-			t.Fatal(string(out))
+		for _, c.Encoder = range []int{radeon, compatibility} {
+			c.Height, c.screen = x.height, x.screen
+			file := filepath.Join(t.TempDir(), "x.mkv")
+			filter := strings.NewReplacer("scale_d3d11=", "scale=", ":format=nv12", ",format=nv12", "hwdownload,", "").Replace(c.deskSize())
+			if out, err := ff("-v", "error", "-f", "lavfi", "-i", "testsrc2=s="+x.in+":d=0.2", "-vf", filter, "-c:v", "libx264", "-preset", "ultrafast", file).CombinedOutput(); err != nil {
+				t.Fatal(string(out))
+			}
+			b, _ := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=width,height,color_range,color_space", "-of", "csv=p=0", file).Output()
+			if got := strings.TrimSpace(string(b)); got != x.want+",tv,bt470bg" {
+				t.Fatal(x, got)
+			}
 		}
-		b, _ := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=width,height,color_range,color_space", "-of", "csv=p=0", file).Output()
-		if got := strings.TrimSpace(string(b)); got != x.want+",tv,bt470bg" {
-			t.Fatal(x, got)
-		}
+	}
+	c.Encoder, c.Height, c.screen = directAMF, 0, [2]int{}
+	if got := strings.Join(c.args(9, time.Now()), " "); strings.Contains(got, "vpp_amf") || strings.Contains(got, "scale") || !strings.Contains(got, ",null[v]") {
+		t.Fatal(got)
 	}
 	both := []int{0, radeon, directAMF, compatibility}
 	if fmt.Sprint(deskEncoders(both, nvidiaVendor), deskEncoders(both, amdVendor), deskEncoders(both, 0x8086)) != "[0] [1 4 2] []" {
 		t.Fatal("wrong card")
+	}
+}
+
+// A laptop with an AMD driver that refuses the scaler said this.
+func TestScalerRefusedOnce(t *testing.T) {
+	defer noScaler.Store(false)
+	said := "[AVHWFramesContext @ 000001c4634ec800] Could not create the texture (80070057)"
+	if scalerRefused(directAMF, said) || scalerRefused(radeon, "Device removed") || fmt.Sprint(usable([]int{radeon, directAMF})) != "[1 4]" {
+		t.Fatal("too eager")
+	}
+	if !scalerRefused(radeon, said) || fmt.Sprint(usable([]int{radeon, directAMF, compatibility, 0}), usable([]int{radeon})) != "[4 2 0] [1]" {
+		t.Fatal("not remembered")
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync/atomic"
 )
 
 type localReport struct {
@@ -88,6 +89,28 @@ func startWith(best int) []int {
 		}
 	}
 	return list
+}
+// noScaler is set once the AMD driver refused scale_d3d11, which will not change
+// while Windows runs. The other AMD encoders do without it.
+var noScaler atomic.Bool
+
+func scalerRefused(encoder int, said string) bool {
+	if encoder != radeon || !strings.Contains(said, "Could not create the texture") {
+		return false
+	}
+	noScaler.Store(true)
+	return true
+}
+func usable(list []int) (out []int) {
+	for _, e := range list {
+		if e != radeon || !noScaler.Load() {
+			out = append(out, e)
+		}
+	}
+	if len(out) == 0 {
+		return list
+	}
+	return
 }
 func plan(c settings, nv, amd bool, r localReport) []int {
 	switch c.Encoder {

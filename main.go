@@ -1045,6 +1045,7 @@ func ready() {
 					why = s.ended()
 					logEvent("capture failed: " + why)
 					writeLog("  ran %.1f s on %s, %d s buffered", time.Since(s.begun).Seconds(), captureName(s.encoder), s.buffered())
+					scalerRefused(s.encoder, s.said.String())
 					if text := strings.TrimSpace(s.said.String()); text != "" {
 						writeLog("  FFmpeg said:\r\n%s", text)
 					} else {
