@@ -90,6 +90,7 @@ func labScene(self bool) {
 			fmt.Fprintln(&b, t)
 		}
 		put("truth.txt", b.String())
+		put("presents.txt", fmt.Sprintf("0x%x, flags 0x%x", uint32(s.result), s.flags))
 	}
 	os.Exit(0)
 }
@@ -98,6 +99,7 @@ type sceneView struct {
 	swap, ctx, view, clock uintptr
 	flags                  uintptr
 	w, h                   int
+	result                 uintptr // What Windows said about the last frame.
 	start                  time.Time
 }
 
@@ -171,7 +173,7 @@ func (s *sceneView) frame(load float64) {
 		com(s.ctx, 44, 1, uintptr(unsafe.Pointer(&area)))
 		com(s.ctx, 13, 3, 0)
 	}
-	if hr := com(s.swap, 8, 0, s.flags); int32(hr) < 0 {
-		panic(fmt.Sprintf("Windows stopped showing it (0x%x).", uint32(hr)))
+	if s.result = com(s.swap, 8, 0, s.flags); int32(s.result) < 0 {
+		panic(fmt.Sprintf("Windows stopped showing it (0x%x).", uint32(s.result)))
 	}
 }
