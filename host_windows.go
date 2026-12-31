@@ -293,6 +293,38 @@ func (s *studio) copyText(text string) {
 		win("SetClipboardData", 13, h)
 	}
 }
+
+// copyFile puts a file on the clipboard, as File Explorer does.
+func (s *studio) copyFile(path string) bool {
+	for try := 0; win("OpenClipboard", s.w) == 0; try++ { // Clipboard tools hold it for a moment.
+		if try == 20 {
+			return false
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	defer win("CloseClipboard")
+	win("EmptyClipboard")
+	put := func(format uintptr, data []byte) bool {
+		h := sys("GlobalAlloc", 2, uintptr(len(data)))
+		p := sys("GlobalLock", h)
+		if p == 0 {
+			return false
+		}
+		copy(unsafe.Slice((*byte)(unsafe.Pointer(p)), len(data)), data)
+		sys("GlobalUnlock", h)
+		return win("SetClipboardData", format, h) != 0
+	}
+	list := make([]byte, 20) // DROPFILES: where the list starts, then a flag for wide text.
+	list[0], list[16] = 20, 1
+	for _, c := range utf16.Encode([]rune(path + "\x00\x00")) {
+		list = append(list, byte(c), byte(c>>8))
+	}
+	if !put(15, list) {
+		return false
+	}
+	put(win("RegisterClipboardFormatW", uintptr(unsafe.Pointer(wide("Preferred DropEffect")))), []byte{1, 0, 0, 0}) // Copy, never move.
+	return true
+}
 func (s *studio) pasteText() string {
 	if win("OpenClipboard", s.w) == 0 {
 		return ""

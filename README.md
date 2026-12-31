@@ -26,6 +26,8 @@ Studio was redrawn from scratch in 0.2.18. It has four pages: **Home**, **Clips*
 
 **The player** has a position bar, volume, skips of five seconds and a full-screen mode. Clips with a microphone track let you choose which track to hear. Space plays or pauses, the arrow keys skip, F fills the screen and M mutes. The app's own FFmpeg decodes clips in a separate process, so no Windows codec is needed. If a clip cannot play, open it in another player from the **…** menu.
 
+**Copy for Discord** (Ctrl+C) puts a copy of the clip on the clipboard. Press Ctrl+V in a chat to send it. Clips over 20 MB, the limit without Nitro, are made smaller first, and long clips lose sharpness. While trimming it copies only the chosen part. The microphone track is left out. **Copy Original File** copies the clip unchanged.
+
 **Trim** (the scissors) shows the clip as a film strip. Drag the yellow handles, then choose **Save as New Clip**. The original stays. Cuts land on the nearest keyframes.
 
 **Games** lets you give a game its own resolution, frame rate, bitrate, encoder or video format. Default follows Settings.

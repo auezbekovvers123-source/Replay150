@@ -22,6 +22,7 @@ type host interface {
 	appIcon(path string) *picture
 	usage(panelState) (cpu, memory string)
 	copyText(string)
+	copyFile(path string) bool
 	pasteText() string
 	window(command string) // minimize, zoom or close.
 	command(context.Context, ...string) *exec.Cmd
@@ -43,6 +44,7 @@ const sideWide, barTall = 208, 56
 
 type app struct {
 	corner   float32 // Radius of the window, or 0 when it fills the screen.
+	sharing  *sharing
 	ui       *ui
 	host     host
 	state    panelState
@@ -459,6 +461,10 @@ func (a *app) keyDown(k int, ctrl, shift bool) {
 			a.removePicked()
 			return
 		}
+	}
+	if ctrl && k == 'C' && a.player.name != "" && (a.sheet == nil || !a.sheet.open) {
+		a.sharePlayer()
+		return
 	}
 	if a.player.name != "" && (a.sheet == nil || !a.sheet.open) && !u.typing() && !(k == keySpace && u.keys && u.find(u.aim) != nil) && a.playerKey(k) {
 		return

@@ -24,6 +24,8 @@ type fakeHost struct {
 	deleted  []string
 	commands []string
 	clip     string
+	file     string
+	slow     bool // FFmpeg never ends.
 	bright   bool
 }
 
@@ -83,6 +85,7 @@ func (h *fakeHost) folder(string) string              { return "" }
 func (h *fakeHost) appIcon(string) *picture           { return nil }
 func (h *fakeHost) usage(panelState) (string, string) { return "1.2%", "184 MB" }
 func (h *fakeHost) copyText(s string)                 { h.clip = s }
+func (h *fakeHost) copyFile(p string) bool            { h.file = p; return true }
 func (h *fakeHost) pasteText() string                 { return h.clip }
 func (h *fakeHost) window(c string)                   { h.commands = append(h.commands, c) }
 func (h *fakeHost) speaker() (speaker, error)         { return nil, fmt.Errorf("no sound device") }
@@ -92,6 +95,9 @@ func (h *fakeHost) running([]string) []string {
 	return []string{`c:\games\cs2\cs2.exe`, `c:\riot games\valorant-win64-shipping.exe`}
 }
 func (h *fakeHost) command(ctx context.Context, args ...string) *exec.Cmd {
+	if h.slow {
+		return exec.CommandContext(ctx, "sleep", "60")
+	}
 	return exec.CommandContext(ctx, "ffmpeg", args...)
 }
 

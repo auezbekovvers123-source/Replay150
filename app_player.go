@@ -380,6 +380,7 @@ func (a *app) playerPage(view box) {
 			p.end = length
 		}
 	})
+	tool("player/copy", "copy", "Copy for Discord", buttonLook{off: a.sharing != nil}, a.sharePlayer)
 	love, tint := "heartline", ink(0)
 	if c.Favorite {
 		love, tint = "heart", 0xff5f78ff
@@ -606,21 +607,32 @@ func (a *app) trimBar(b box) {
 	st := a.st(medium, 13, t.second)
 	st.even = true
 	u.text(timeLabel(p.start)+" to "+timeLabel(p.end), box{b.x, y - 1, 200, 20}, a.styled(st, t.text, semibold), startSide)
-	u.text(clock(int(p.end-p.start+0.5))+" long. Cuts land close to these points.", box{b.x, y + 17, b.w - 330, 18}, a.st(regular, 12.5, t.second), startSide)
+	u.text(clock(int(p.end-p.start+0.5))+" long. Cuts land close to these points.", box{b.x, y + 17, b.w - 480, 18}, a.st(regular, 12.5, t.second), startSide)
 	label := "Save as New Clip"
 	if p.saving {
 		label = "Saving…"
 	}
 	a.button("trim/save", label, box{b.x + b.w - 160, y, 160, 36}, buttonLook{kind: mainButton, off: p.saving}, a.saveTrim)
-	a.button("trim/cancel", "Cancel", box{b.x + b.w - 256, y, 88, 36}, buttonLook{}, func() { p.cut = false })
+	a.button("trim/copy", "Copy for Discord", box{b.x + b.w - 312, y, 144, 36}, buttonLook{off: a.sharing != nil}, a.sharePlayer)
+	a.button("trim/cancel", "Cancel", box{b.x + b.w - 396, y, 76, 36}, buttonLook{}, func() { p.cut = false })
 	_, paused, _, _ := p.status()
 	face, name := "pause", "Pause"
 	if paused {
 		face, name = "play", "Play"
 	}
-	a.button("trim/play", "", box{b.x + b.w - 304, y, 36, 36}, buttonLook{icon: face, name: name}, a.playPause)
+	a.button("trim/play", "", box{b.x + b.w - 440, y, 36, 36}, buttonLook{icon: face, name: name}, a.playPause)
 }
 func (a *app) styled(s style, c ink, w weight) style { s.color, s.weight = c, w; return s }
+
+// sharePlayer copies the open clip, or the chosen part while trimming.
+func (a *app) sharePlayer() {
+	p := &a.player
+	start, end := 0.0, 0.0
+	if p.cut {
+		start, end = p.start, p.end
+	}
+	a.share(a.clip(p.name), start, end)
+}
 
 func (a *app) saveTrim() {
 	p := &a.player

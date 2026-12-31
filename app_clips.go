@@ -539,8 +539,10 @@ func (a *app) clipCard(c clip, b box, view box) {
 	picked := s.picked[c.name]
 	r := region{id: id, at: b.inset(0, 0), focus: true, round: 14, click: open, right: func() {
 		a.popup("clip", box{u.x, u.y, 10, 0}, append([]menuItem{{title: "Play", icon: "play", act: open}, {title: "Select", icon: "check", act: func() { a.mark(c.name) }}}, a.clipMenu(c)...), false)
-	}, key: func(k int, _, _ bool) bool {
+	}, key: func(k int, ctrl, _ bool) bool {
 		switch {
+		case ctrl && k == 'C':
+			a.share(c, 0, 0)
 		case k == keyDelete && !s.picking:
 			a.remove(c)
 		case k == keyF2:
@@ -657,7 +659,9 @@ func (a *app) clipMenu(c clip) []menuItem {
 		love = "Remove from Favorites"
 	}
 	return []menuItem{
-		{title: love, icon: "heart", act: func() { a.favorite(c) }},
+		{title: "Copy for Discord", icon: "copy", hint: "Ctrl C", act: func() { a.share(c, 0, 0) }},
+		{title: "Copy Original File", icon: "film", act: func() { a.copyOriginal(c) }},
+		{title: love, icon: "heart", gap: true, act: func() { a.favorite(c) }},
 		{title: "Rename…", icon: "pencil", hint: "F2", act: func() { a.rename(c) }},
 		{title: "Show in Folder", icon: "folder", gap: true, act: func() {
 			if path, err := panelClip(a.state.Folder, c.name); err != nil {
