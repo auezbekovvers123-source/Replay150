@@ -430,7 +430,7 @@ func (r labResult) Short() string {
 	if r.Kind == "scene" {
 		what = "Test scene"
 	}
-	fmt.Fprintf(&b, "PlayItBack benchmark %s\n%s\n%s, driver %s\n%s, %s\nWindows %s, %s, %s\nRecording: %s\n", r.Version, what, r.PC.GPU, r.PC.Driver, r.PC.CPU, r.PC.Memory, r.PC.Windows, r.PC.Screen, r.PC.Power, r.Recording)
+	fmt.Fprintf(&b, "PlayItBack benchmark %s\n%s\n%s, driver %s\n%s, %s\n%s, %s, %s\nRecording: %s\n", r.Version, what, r.PC.GPU, r.PC.Driver, r.PC.CPU, r.PC.Memory, r.PC.Windows, r.PC.Screen, r.PC.Power, r.Recording)
 	fmt.Fprintf(&b, "Nothing recording: %.0f FPS, 1%% low %.0f\n", r.FPS, r.Low1)
 	for _, a := range r.Arms {
 		fmt.Fprintf(&b, "%s\n  FPS: %s\n  1%% low: %s\n  Picture delay: %s\n", a.Name, a.FPSText(), a.LowText(), a.DelayText())

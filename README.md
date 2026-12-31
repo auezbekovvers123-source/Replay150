@@ -102,13 +102,16 @@ On hybrid systems Auto prefers direct GPU capture when AMD needs CPU conversion 
 - **Check for updates** in the tray downloads and verifies Setup before a confirmed restart. Older versions without that menu need one manual installation. Settings, clips and the sign-in preference survive updates.
 - Trims are checked before appearing in Studio. Restoring defaults asks for confirmation. Saving recreates a missing clips folder.
 
-## Benchmark v4
+## Benchmark
 
-[Download the separate benchmark for Windows x64](https://raw.githubusercontent.com/auezbekovvers123-source/Replay150/be527727d84e2b6060d33c436bd8527f42f28989/Replay150-Benchmark-v4.exe)
+Open **Settings → Recording → Benchmark** to see what recording costs on your PC. It compares nothing recording, Game window and Whole screen.
 
-Install PlayItBack first, quit it from the tray and run the benchmark. Choose **No** for the quick video-only test (about 11 minutes) or **Yes** for the full 150-second test with desktop audio (about 72 minutes). Full mode includes desktop calls and notifications. Temporary clips are removed on normal exit.
+- **Test in your game** measures the game you play. Keep doing the same thing, such as walking around a practice range, for about 11 minutes.
+- **Test without a game** plays a test scene by itself. It adjusts to each PC, so it is the better one for comparing PCs.
 
-Both modes compare NVENC and AMF at 720p30, 720p60, 1080p30 and 1080p60. Reports include frame times, save times and system resource readings where supported. Look in **Videos → Replay150 Benchmarks** for the HTML and JSON reports. Results include a comparison with the previous compatible report when available. Restart Replay150 after benchmarking to refresh Auto.
+The report shows FPS, 1% lows, picture delay and, when Windows can link your input to the picture, input lag. It includes a test of nothing against nothing, so you can see how noisy your PC is, and it says when a result is not reliable. No benchmark can be right every time: the ranges hold the true value in about 95 of 100 runs.
+
+Frame times come from Windows through Intel's [PresentMon](https://github.com/GameTechDev/PresentMon). Nothing is put inside the game. Windows asks for permission because reading them needs administrator rights. Results are saved in **Videos → PlayItBack Benchmarks** and never sent anywhere. Copy another PC's .json file there to see both in one table.
 
 ## Your first replay
 
@@ -136,4 +139,3 @@ Build the optional benchmark with `build-benchmark.cmd`.
 
 Installer SHA-256 for 2.3 beta 1 — `3b65e77b41b88a3e7122036168f328dfa844aca77fc4c58bcf00b2d16619082d`
 
-Benchmark SHA-256 — `8f15eb8c94ec01fe4fe77e6933a478517d3180358ae69ead64c1aaa623e216f2`

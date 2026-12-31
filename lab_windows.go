@@ -288,6 +288,9 @@ func labRun(kind string, plan labPlan) (string, error) {
 		l.cfg.screen = screenStretch(h)
 	}
 	if err := l.measure(); err != nil {
+		if text, bad := got("trace-failed.txt"); bad {
+			err = errors.New("Frame times could not be read. " + text)
+		}
 		return "", err
 	}
 	put("stop.txt", "stop")
