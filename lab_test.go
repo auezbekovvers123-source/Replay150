@@ -130,6 +130,12 @@ func TestLabReadsPresentMon(t *testing.T) {
 	}
 }
 
+func TestLabSaysWhenRecordingFallsBehind(t *testing.T) {
+	if (labArm{Speed: 0.96}).SpeedText() != "" || (labArm{Speed: -1}).SpeedText() != "" || !strings.Contains((labArm{Speed: 0.6}).SpeedText(), "about 6 of") {
+		t.Fatal()
+	}
+}
+
 func TestLabPage(t *testing.T) {
 	r := madeUp(1, 200, 0.3, 8, 3)
 	r.Game = "<script>"

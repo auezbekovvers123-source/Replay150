@@ -415,6 +415,29 @@ func (l *lab) block(round, arm int, settle, length time.Duration) (labBlock, *se
 			c.desk = l.desk
 		}
 		s = begin(l.h, c, l.game, nil)
+		// A busy PC can need many seconds to start. The app waits this long too.
+		for start := time.Now(); ; time.Sleep(20 * time.Millisecond) {
+			if _, _, n, _ := s.stats(); n > 0 {
+				break
+			}
+			if stopKeys() || !alive(l.helper) {
+				return b, s, errLabStopped
+			}
+			select {
+			case <-s.done:
+				b.Problem = "Recording stopped. " + s.ended()
+				return b, s, nil
+			default:
+			}
+			if !l.focused() {
+				b.Problem = "The game was not in front"
+				return b, s, nil
+			}
+			if time.Since(start) > 20*time.Second {
+				b.Problem = "No video arrived for 20 seconds"
+				return b, s, nil
+			}
+		}
 	}
 	began, before := time.Now(), int64(0)
 	for {
@@ -448,11 +471,28 @@ func (l *lab) block(round, arm int, settle, length time.Duration) (labBlock, *se
 	b.To = counter()
 	if s != nil && b.Problem == "" {
 		_, _, after, _ := s.stats()
-		if before < 1 || float64(after-before) < length.Seconds()-2 {
-			b.Problem = "Recording did not keep up"
+		b.Speed = float64(after-before) / length.Seconds()
+		if after == before {
+			b.Problem = "Recording stood still"
 		}
 	}
 	return b, s, nil
+}
+
+// labWhy keeps what FFmpeg said about a failed step.
+func labWhy(b *labBlock, s *session) {
+	if b.Problem == "" || s == nil {
+		return
+	}
+	text := strings.TrimSpace(s.said.String())
+	writeLog("benchmark: %s with %s. %s\r\n  FFmpeg said:\r\n%s", armNames[b.Arm], captureName(s.encoder), b.Problem, text)
+	if lines := strings.Split(text, "\n"); text != "" {
+		first := strings.TrimSpace(lines[0]) // The first line is closest to the cause.
+		if len(first) > 220 {
+			first = first[:220]
+		}
+		b.Problem += ". FFmpeg said: " + first
+	}
 }
 func (l *lab) end(s *session) {
 	if s != nil {
@@ -466,7 +506,9 @@ func (l *lab) try(arm int, encoders []int) (string, error) {
 	why := "No encoder fits this screen's graphics card."
 	for _, e := range encoders {
 		l.encoder[arm] = e
-		for range 2 { // Leaving the game for a moment is not the encoder's fault.
+		// Leaving the game for a moment is not the encoder's fault, and a game can
+		// refuse the whole screen while it is still switching.
+		for range 3 {
 			b, s, err := l.block(0, arm, 5*time.Second, 4*time.Second)
 			if err == nil && b.Problem == "" && s != nil && errors.Is(s.motionCheck(remuxCommand), errBlack) {
 				b.Problem = "The picture was black."
@@ -475,10 +517,12 @@ func (l *lab) try(arm int, encoders []int) (string, error) {
 			if err != nil || b.Problem == "" {
 				return "", err
 			}
+			labWhy(&b, s)
 			why = b.Problem
-			if l.focused() {
+			if arm == armWindow && l.focused() {
 				break
 			}
+			time.Sleep(2 * time.Second)
 		}
 	}
 	return why, nil
@@ -516,7 +560,7 @@ func (l *lab) measure() error {
 			skip(armScreen, why)
 		}
 		if len(arms) == 2 {
-			return errors.New(strings.Join(l.res.Skipped, "\n\n"))
+			return errors.New(strings.Join(l.res.Skipped, "\n\n") + "\n\nThe details are in " + join(home, "capture.log"))
 		}
 	}
 	if l.plan.self {
@@ -554,6 +598,7 @@ func (l *lab) measure() error {
 					}
 					return errLabStopped
 				}
+				labWhy(&b, s)
 				again := b.Problem != "" && try < 3
 				if !again {
 					l.res.Blocks = append(l.res.Blocks, b)

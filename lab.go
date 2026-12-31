@@ -129,6 +129,7 @@ type labBlock struct {
 	FPS, Low1     float64
 	Delay, Input  float64 // Milliseconds. Negative when Windows did not say.
 	GPU           float64 // Share of the time the game kept the graphics card busy.
+	Speed         float64 // Seconds recorded per second. Below 1 the recording falls behind.
 	Mode, Problem string
 }
 
@@ -242,6 +243,7 @@ type labResult struct {
 type labArm struct {
 	Arm                     int
 	Name, Mode, OffMode     string
+	Speed                   float64
 	FPS, Low1, Delay, Input effect // FPS and lows in percent, the rest in milliseconds.
 }
 
@@ -328,7 +330,7 @@ func (r *labResult) work() {
 	}
 	r.Arms = nil
 	for _, a := range []int{armWindow, armScreen} {
-		x := labArm{Arm: a, Name: armNames[a], Mode: mode(a), OffMode: mode(off...)}
+		x := labArm{Arm: a, Name: armNames[a], Mode: mode(a), OffMode: mode(off...), Speed: typical([]int{a}, func(b labBlock) float64 { return b.Speed })}
 		if x.FPS = r.between(off, []int{a}, blockFPS, true); !x.FPS.known() {
 			continue
 		}
@@ -367,6 +369,12 @@ func (a labArm) DelayText() string {
 }
 func (a labArm) InputText() string {
 	return a.Input.says(" ms", 1, "slower", "faster", "No difference you would notice")
+}
+func (a labArm) SpeedText() string {
+	if a.Speed <= 0 || a.Speed > 0.85 {
+		return ""
+	}
+	return fmt.Sprintf("Recording fell behind here. It saved about %.0f of every 10 seconds, so clips can stutter. Lower the quality in Settings.", a.Speed*10)
 }
 func (a labArm) ModeText() string {
 	if a.Mode == a.OffMode || a.Mode == "" {
@@ -507,7 +515,7 @@ textarea{width:100%;height:270px;background:var(--card);color:var(--text);border
 <dt>1% low, the slowest moments</dt><dd>{{.LowText}}</dd>
 <dt>Picture delay, from the game starting a frame to your screen</dt><dd>{{.DelayText}}</dd>
 <dt>Input lag, from your mouse or keyboard to your screen</dt><dd>{{if .Input.Rounds}}{{.InputText}}{{else}}Not measured. {{if eq $.Kind "scene"}}The test scene has no input.{{else}}Windows did not link your input to the picture in this game.{{end}}{{end}}</dd>
-</dl>{{with .ModeText}}<p class="soft">{{.}}</p>{{end}}</div>{{end}}</div>{{end}}
+</dl>{{with .SpeedText}}<p>{{.}}</p>{{end}}{{with .ModeText}}<p class="soft">{{.}}</p>{{end}}</div>{{end}}</div>{{end}}
 <h2>This PC</h2><div class="wide"><table><tr><th>Graphics card</th><td>{{.PC.GPU}}, driver {{.PC.Driver}}</td></tr><tr><th>Processor and memory</th><td>{{.PC.CPU}}, {{.PC.Memory}}</td></tr><tr><th>Windows and screen</th><td>{{.PC.Windows}}, {{.PC.Screen}}, {{.PC.Power}}</td></tr><tr><th>Recording</th><td>{{.Recording}}</td></tr></table></div>
 <h2>Compare PCs</h2><p>To add another PC, copy its .json result into this folder and run the benchmark again here. {{if eq .Kind "scene"}}The test scene sets its own weight so that every PC starts near 200 FPS, so compare the cost of recording and not the FPS.{{else}}Only results from the same game are listed.{{end}}</p>
 <div class="wide"><table><tr><th>PC</th><th>Recording</th><th>FPS without</th><th>Method</th><th>FPS</th><th>Picture delay</th><th>Trust</th></tr>
