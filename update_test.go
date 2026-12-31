@@ -9,12 +9,12 @@ import (
 )
 
 func TestUpdateVersion(t *testing.T) {
-	for _, tag := range []string{"v0.2.25-beta.1", "v0.2.25", "v0.3.0", "v1.0.0"} {
+	for _, tag := range []string{"v3.0.1-beta.1", "v3.0.1", "v3.1.0", "v4.0.0"} {
 		if !later(tag, currentVersion) {
 			t.Fatal(tag)
 		}
 	}
-	for _, tag := range []string{"v2.1.0-beta.1", "v2.2.0-beta.1", "v2.3.0-beta.1", currentVersion, "v0.2.23", "v0.2.22", "v0.2.21", "v0.2.20", "v0.2.19", "v0.2.18", "v0.2.17", "v0.2.16", "v0.2.15", "v0.2.14", "v0.2.13", "v0.2.12", "v0.2.11", "v0.2.10", "v0.2.9", "v0.2.4-beta.3", "v3.0.0-x", "v3.0.0-beta.01"} {
+	for _, tag := range []string{"v2.1.0-beta.1", "v2.2.0-beta.1", "v2.3.0-beta.1", currentVersion, "v0.2.24", "v0.2.23", "v0.2.22", "v0.2.21", "v0.2.20", "v0.2.19", "v0.2.18", "v0.2.17", "v0.2.16", "v0.2.15", "v0.2.14", "v0.2.13", "v0.2.12", "v0.2.11", "v0.2.10", "v0.2.9", "v0.2.4-beta.3", "v3.0.0-x", "v3.0.0-beta.01"} {
 		if later(tag, currentVersion) {
 			t.Fatal(tag)
 		}
@@ -42,8 +42,8 @@ func TestReleaseNotesBecomeHighlights(t *testing.T) {
 	if got := strings.Join(r.highlights(), "|"); got != "Clips move instantly|Plain thing works|a|b" {
 		t.Fatal(got)
 	}
-	best, err := newestRelease(strings.NewReader(`[{"tag_name":"v0.9.0","draft":true},{"tag_name":"v0.8.0"},{"tag_name":"v0.7.0"}]`))
-	if err != nil || best.Tag != "v0.8.0" {
+	best, err := newestRelease(strings.NewReader(`[{"tag_name":"v9.9.0","draft":true},{"tag_name":"v9.8.0"},{"tag_name":"v9.7.0"}]`))
+	if err != nil || best.Tag != "v9.8.0" {
 		t.Fatal(best, err)
 	}
 }

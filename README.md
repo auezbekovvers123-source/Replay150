@@ -1,16 +1,18 @@
-# PlayItBack 0.2.24 Preview
+# PlayItBack
 
 Save the last 2 minutes and 30 seconds of gameplay as an MP4.
 
 PlayItBack was called Replay150 before 0.2.24. The installer, the app folder and the clips folder keep that name so updates, settings and clips carry over.
 
-**[Download from Releases](https://github.com/auezbekovvers123-source/Replay150/releases)** · [Report a bug](https://github.com/auezbekovvers123-source/Replay150/issues/new?template=bug_report.yml) · [Known issues](https://github.com/auezbekovvers123-source/Replay150/issues)
+## [⬇ Download the newest version for Windows 11](https://github.com/auezbekovvers123-source/Replay150/releases/latest/download/Replay150-Setup.exe)
+
+This button always gives you the latest version. [What is new](https://github.com/auezbekovvers123-source/Replay150/releases/latest) · [Report a bug](https://github.com/auezbekovvers123-source/Replay150/issues/new?template=bug_report.yml) · [Known issues](https://github.com/auezbekovvers123-source/Replay150/issues)
 
 1. Run Setup. Studio opens and lists your running apps.
 2. Start your game, choose **Add** beside it.
 3. Play, then press **Alt+F10**. Rising notes mean the clip was saved.
 
-Already on 0.2.x? Choose **Settings → General → Check for Updates** in Studio, or **Check for updates** in the tray. From an older 2.x build, run Setup once by hand because the version numbers restarted.
+Already installed? Choose **Settings → General → Check for Updates** in Studio, or **Check for updates** in the tray. If an old version finds nothing, run Setup once from the button above. Settings and clips stay.
 
 Windows 11 x64 with NVIDIA NVENC or AMD Radeon AMF. The replay buffer stays in memory. Recording uses GPU resources and may affect frame rates or battery life. Setup is unsigned, so Windows may show a warning. Desktop audio, including calls, is recorded by default. The microphone is off.
 

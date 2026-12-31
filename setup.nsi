@@ -1,5 +1,5 @@
 Unicode true
-Name "PlayItBack 0.2.24 Preview"
+Name "PlayItBack 3.0.0"
 OutFile "Replay150-Setup.exe"
 Icon "app.ico"
 UninstallIcon "app.ico"
@@ -69,7 +69,7 @@ Section
   StrCmp $upgrading "yes" +2
   WriteRegStr HKCU "${START}" "Replay150" '"$INSTDIR\Replay150.exe"'
   WriteRegStr HKCU "${APP}" "DisplayName" "PlayItBack"
-  WriteRegStr HKCU "${APP}" "DisplayVersion" "0.2.24"
+  WriteRegStr HKCU "${APP}" "DisplayVersion" "3.0.0"
   WriteRegStr HKCU "${APP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${APP}" "DisplayIcon" "$INSTDIR\Replay150.exe"
   System::Call 'shell32::SHChangeNotify(i 0x8000000, i 0, p 0, p 0)' ; Shows the new icon without signing out.
