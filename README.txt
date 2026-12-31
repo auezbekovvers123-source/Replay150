@@ -1,4 +1,4 @@
-PlayItBack 3.2.0 | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
+PlayItBack 3.3.0 | Windows 11 x64 | NVIDIA NVENC or AMD Radeon AMF
 
 PlayItBack was called Replay150 before 0.2.24. The installer, app folder and
 clips folder keep that name so updates, settings and clips carry over.
@@ -10,7 +10,7 @@ This beta is unsigned.
 The installer writes to %LOCALAPPDATA%\Replay150 and registers PlayItBack
 under your Windows account's Run key.
 
-Studio 3.2.0
+Studio 3.3.0
 Open Games to give a game its own video settings. Default follows Settings.
 In Clips, click a replay to play it. Right-click it for more choices.
 The scissors trim a clip and save a copy. If a clip cannot play, open it

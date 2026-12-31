@@ -47,7 +47,7 @@ func TestLabFindsTheTrueCost(t *testing.T) {
 			t.Fatal(i, e)
 		}
 	}
-	if !strings.HasPrefix(r.Answer(), "Whole screen is better") {
+	if !strings.HasPrefix(r.Answer(), "Whole screen is best") {
 		t.Fatal(r.Answer())
 	}
 }
@@ -82,7 +82,7 @@ func TestLabAdmitsNoise(t *testing.T) {
 }
 
 func TestLabOrderIsBalanced(t *testing.T) {
-	for _, arms := range [][]int{{0, 1, 2, 3}, {0, 1, 2}, {0, 1, 3}} {
+	for _, arms := range [][]int{{0, 1, 2, 3}, {0, 1, 2}, {0, 1, 3}, {0, 1, 2, 4, 3}} {
 		place, after := map[[2]int]int{}, map[[2]int]int{}
 		plan := labOrder(arms)
 		for _, order := range plan {
@@ -140,7 +140,7 @@ func TestLabPage(t *testing.T) {
 	r := madeUp(1, 200, 0.3, 8, 3)
 	r.Game = "<script>"
 	page, err := r.page([]labResult{madeUp(2, 90, 0.4, 2, 6)})
-	if err != nil || strings.Contains(string(page), "<script>") || !strings.Contains(string(page), "Whole screen is better here") {
+	if err != nil || strings.Contains(string(page), "<script>") || !strings.Contains(string(page), "Whole screen is best here") {
 		t.Fatal(err)
 	}
 	if to := os.Getenv("LAB_PAGE"); to != "" {
@@ -150,5 +150,52 @@ func TestLabPage(t *testing.T) {
 	empty.work()
 	if _, err := empty.page(nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Numbers like those of a laptop with an RTX 3060 and Radeon graphics.
+func TestLabPicksTheBetterCard(t *testing.T) {
+	run := func(nv, amd float64) labResult {
+		r := labResult{Kind: "scene", Using: [5]string{2: "NVIDIA", 4: "AMD"}, Encoders: [5]int{2: 0, 4: radeon}}
+		for n, order := range labOrder([]int{armOff, armOffAgain, armWindow, armOther}) {
+			for i, arm := range order {
+				small := 0.1 * float64(i%3)
+				low := map[int]float64{armWindow: 180 * (1 - nv/100), armOther: 180 * (1 - amd/100)}[arm]
+				if low == 0 {
+					low = 180
+				}
+				r.Blocks = append(r.Blocks, labBlock{Round: n + 1, Arm: arm, FPS: 196 + small, Low1: low + small, Delay: 9 + small, Input: -1, GPU: 97})
+			}
+		}
+		r.work()
+		return r
+	}
+	r := run(27.4, 19.8)
+	if r.winner() != radeon || r.Answer() != "Game window, AMD is best here" || !strings.Contains(r.Short(), "Game window, NVIDIA") {
+		t.Fatal(r.winner(), r.Short())
+	}
+	if r := run(10, 25); r.winner() != 0 {
+		t.Fatal(r.winner())
+	}
+	if r := run(20, 20); r.winner() != -1 || !strings.HasPrefix(r.Answer(), "Every method") {
+		t.Fatal(r.winner(), r.Answer())
+	}
+	r = run(27.4, 19.8)
+	for i := range r.Blocks {
+		if r.Blocks[i].Arm == armOther {
+			r.Blocks[i].Problem = "Recording stopped."
+		}
+	}
+	if r.work(); r.comparedCards() || r.winner() != -1 {
+		t.Fatal("one card alone was compared")
+	}
+	if s := adviceFor(radeon, 0); !strings.Contains(s, "choose Auto") {
+		t.Fatal(s)
+	}
+	if s := adviceFor(radeon, radeon); strings.Contains(s, "choose") {
+		t.Fatal(s)
+	}
+	if l := startWith(directAMF); len(l) != 4 || l[0] != directAMF || l[1] != 0 {
+		t.Fatal(l)
 	}
 }

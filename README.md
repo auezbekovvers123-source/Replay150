@@ -108,7 +108,7 @@ On hybrid systems Auto prefers direct GPU capture when AMD needs CPU conversion 
 
 Open **Settings → Recording → Benchmark** to see what recording costs on your PC. It compares nothing recording, Game window and Whole screen.
 
-- **Test in your game** measures the game you play. Keep doing the same thing, such as walking around a practice range, for about 11 minutes.
+- **Test in your game** measures the game you play. Keep doing the same thing, such as walking around a practice range, for 11 to 20 minutes. PCs with NVIDIA and AMD graphics take longest, because both are tested and Auto then uses the better one.
 - **Test without a game** plays a test scene by itself. It adjusts to each PC, so it is the better one for comparing PCs.
 
 The report shows FPS, 1% lows, picture delay and, when Windows can link your input to the picture, input lag. It includes a test of nothing against nothing, so you can see how noisy your PC is, and it says when a result is not reliable. No benchmark can be right every time: the ranges hold the true value in about 95 of 100 runs.

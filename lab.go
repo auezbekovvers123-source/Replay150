@@ -23,9 +23,10 @@ const (
 	armOffAgain
 	armWindow
 	armScreen
+	armOther // Game window again, with the other graphics card.
 )
 
-var armNames = [...]string{"Nothing recording", "Nothing recording, again", "Game window", "Whole screen"}
+var armNames = [...]string{"Nothing recording", "Nothing recording, again", "Game window", "Whole screen", "Game window"}
 
 // labOrder gives a balanced order for each round, so warming up, other programs
 // and what came just before affect every arm equally.
@@ -36,11 +37,23 @@ func labOrder(arms []int) [][]int {
 		plan = [][]int{{0, 1, 3, 2}, {1, 2, 0, 3}, {2, 3, 1, 0}, {3, 0, 2, 1}}
 	case 3:
 		plan = [][]int{{0, 1, 2}, {2, 1, 0}, {1, 2, 0}, {0, 2, 1}, {2, 0, 1}, {1, 0, 2}}
+	case 5: // Every arm follows every other one equally often.
+		for n := range 5 {
+			row, back := make([]int, 5), make([]int, 5)
+			for i, first := range []int{0, 1, 4, 2, 3} {
+				row[i], back[4-i] = (first+n)%5, (first+n)%5
+			}
+			plan = append(plan, row, back)
+		}
 	default:
 		return nil
 	}
 	var out [][]int
-	for range 2 {
+	times := 2
+	if len(arms) == 5 {
+		times = 1
+	}
+	for range times {
 		for _, row := range plan {
 			order := make([]int, len(row))
 			for i, n := range row {
@@ -231,6 +244,9 @@ type labResult struct {
 	Recording         string
 	Load              float64 `json:",omitempty"` // How much the test scene draws, set so each PC starts near 200 FPS.
 	Skipped           []string
+	Using             [len(armNames)]string // The graphics card that recorded.
+	Encoders          [len(armNames)]int
+	Advice            string `json:",omitempty"`
 	Blocks            []labBlock
 	FPS, Low1         float64
 	Delay, Input      float64
@@ -329,8 +345,8 @@ func (r *labResult) work() {
 		r.Trust = "poor"
 	}
 	r.Arms = nil
-	for _, a := range []int{armWindow, armScreen} {
-		x := labArm{Arm: a, Name: armNames[a], Mode: mode(a), OffMode: mode(off...), Speed: typical([]int{a}, func(b labBlock) float64 { return b.Speed })}
+	for _, a := range []int{armWindow, armOther, armScreen} {
+		x := labArm{Arm: a, Name: r.armName(a), Mode: mode(a), OffMode: mode(off...), Speed: typical([]int{a}, func(b labBlock) float64 { return b.Speed })}
 		if x.FPS = r.between(off, []int{a}, blockFPS, true); !x.FPS.known() {
 			continue
 		}
@@ -393,12 +409,39 @@ func (r labResult) Answer() string {
 	case len(r.Arms) == 1:
 		return r.Arms[0].Name + ": " + r.Arms[0].FPSText()
 	}
-	fps := r.between([]int{armWindow}, []int{armScreen}, blockFPS, true)
-	lag := r.between([]int{armWindow}, []int{armScreen}, blockDelay, false)
-	if in := r.between([]int{armWindow}, []int{armScreen}, blockInput, false); in.known() {
-		lag = in
+	var top []string
+	beaten := false
+	for _, x := range r.Arms {
+		loses, wins := false, 0
+		for _, y := range r.Arms {
+			if n := r.better(y.Arm, x.Arm); n < 0 {
+				loses, beaten = true, true
+			} else if n > 0 {
+				wins++
+			}
+		}
+		if !loses {
+			top = append(top, x.Name)
+		}
+		if wins == len(r.Arms)-1 {
+			return x.Name + " is best here"
+		}
 	}
-	side := func(e effect, enough float64) int { // 1 when the whole screen is better.
+	switch {
+	case !beaten:
+		return "Every method costs about the same here"
+	case len(top) > 1:
+		return strings.Join(top, " and ") + " cost least here"
+	}
+	return "No method is best at everything here"
+}
+
+// better is above zero when arm b costs less than arm a, and below when it costs more.
+func (r *labResult) better(a, b int) int {
+	if a == b {
+		return 0
+	}
+	side := func(e effect, enough float64) int {
 		if !e.sure() || math.Abs(e.Mean) < enough {
 			return 0
 		}
@@ -407,16 +450,37 @@ func (r labResult) Answer() string {
 		}
 		return -1
 	}
-	f, l := side(fps, 1), -side(lag, 1)
-	switch {
-	case f+l > 0:
-		return "Whole screen is better here"
-	case f+l < 0:
-		return "Game window is better here"
-	case f != 0:
-		return "One method gives more FPS, the other less delay"
+	x, y := []int{a}, []int{b}
+	lag := r.between(x, y, blockDelay, false)
+	if in := r.between(x, y, blockInput, false); in.known() {
+		lag = in
 	}
-	return "Both methods cost about the same here"
+	return side(r.between(x, y, blockFPS, true), 1) + side(r.between(x, y, blockLow, true), 2) - side(lag, 1)
+}
+
+// comparedCards is true when both cards have an answer that can be trusted.
+func (r *labResult) comparedCards() bool {
+	return (r.Trust == "good" || r.Trust == "fair") && r.between([]int{armWindow}, []int{armOther}, blockFPS, true).known()
+}
+
+// winner is the encoder that costs less on a PC with two cards, or -1.
+func (r *labResult) winner() int {
+	if !r.comparedCards() {
+		return -1
+	}
+	switch n := r.better(armWindow, armOther); {
+	case n > 0:
+		return r.Encoders[armOther]
+	case n < 0:
+		return r.Encoders[armWindow]
+	}
+	return -1
+}
+func (r labResult) armName(a int) string {
+	if r.Using[a] == "" {
+		return armNames[a]
+	}
+	return armNames[a] + ", " + r.Using[a]
 }
 func (r labResult) TrustText() string {
 	c := fmt.Sprintf("Two identical tests with nothing recording differed by %.1f%% on average, give or take %.1f%%.", math.Abs(r.Control.Mean), r.Control.half())
@@ -446,7 +510,10 @@ func (r labResult) Short() string {
 			fmt.Fprintf(&b, "  Input lag: %s\n", a.InputText())
 		}
 	}
-	fmt.Fprintf(&b, "Trust: %s", r.TrustText())
+	for _, s := range r.Skipped {
+		fmt.Fprintf(&b, "Skipped: %s\n", s)
+	}
+	fmt.Fprintf(&b, "Result: %s\nTrust: %s", r.Answer(), r.TrustText())
 	return b.String()
 }
 
@@ -476,7 +543,7 @@ func (r labResult) others(dir, own string) []labResult {
 }
 
 func (r labResult) page(others []labResult) ([]byte, error) {
-	t, err := template.New("lab").Funcs(template.FuncMap{"arm": func(i int) string { return armNames[i] }}).Parse(labPage)
+	t, err := template.New("lab").Funcs(template.FuncMap{"arm": r.armName}).Parse(labPage)
 	if err != nil {
 		return nil, err
 	}
@@ -505,6 +572,7 @@ textarea{width:100%;height:270px;background:var(--card);color:var(--text);border
 <p class="soft">PlayItBack benchmark · {{if eq .Kind "scene"}}Test scene{{else}}{{.Game}}{{end}}</p>
 <h1>{{.Answer}}</h1>
 <p class="trust {{.Trust}}"><b>{{if eq .Trust "good"}}Reliable{{else if eq .Trust "fair"}}Rough guide{{else if eq .Trust "poor"}}Too noisy{{else}}Not finished{{end}}.</b> {{.TrustText}}</p>
+{{with .Advice}}<p class="trust good"><b>What to do.</b> {{.}}</p>{{end}}
 {{if .Capped}}<p class="trust fair"><b>FPS looks limited.</b> The graphics card had time to spare and FPS hardly moved, so a limit or V-Sync can hide what recording costs. Turn the limit off and run it again to see it.</p>{{end}}
 {{if .Plain}}<p class="trust fair"><b>No delay figures.</b> Windows did not say when this game's pictures reached the screen, so only FPS was measured.</p>{{end}}
 {{range .Skipped}}<p class="trust fair"><b>Skipped.</b> {{.}}</p>{{end}}
@@ -526,3 +594,23 @@ textarea{width:100%;height:270px;background:var(--card);color:var(--text);border
 <h2>How it works</h2><p>Intel's PresentMon reads frame times from Windows' own event log. Nothing is put inside the game. Each round plays the same tests in a different order, and only tests from the same round are compared. The ranges hold the true value in about 95 of 100 runs.</p>
 <p class="soft">This does not include the delay inside your mouse and monitor. The numbers belong to this PC, this game and these settings.</p>
 </main></html>`
+
+func cardOf(encoder int) string {
+	if encoder == 0 {
+		return "NVIDIA"
+	}
+	return "AMD"
+}
+
+// adviceFor says what the result means for the Encoder setting.
+func adviceFor(best, now int) string {
+	if best < 0 {
+		return "Both graphics cards record about equally well here, so the Encoder setting makes no difference you would notice."
+	}
+	card := cardOf(best)
+	s := "Record with " + card + ". Auto now uses it on this PC."
+	if now != automatic && cardOf(now) != card {
+		s += " Your Encoder setting is " + cardOf(now) + ", so choose Auto in Settings."
+	}
+	return s
+}

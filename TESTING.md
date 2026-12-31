@@ -1,4 +1,4 @@
-# PlayItBack 3.2.0
+# PlayItBack 3.3.0
 
 The Windows x64 build was cross-compiled on Linux. No Windows hardware measurements were collected.
 
@@ -22,7 +22,9 @@ Tests cover settings, encoder argument generation, audio clock catch-up, silent 
 7. With a remembered game focused, move between monitors and resume from sleep. Verify fresh footage, successful playback and separate microphone audio after reconnecting USB headphones. Check that static menus do not restart FFmpeg.
 8. Test Settings > General with a disposable clip folder. Check that cleanup is off by default, confirmation can be cancelled, and unrelated files, earlier clips and trims stay untouched. Inspect the exported JSON for private information. Unplug and reconnect at 60 FPS with battery saver on, then off.
 
-## 3.2.0 Studio checks
+## 3.3.0 Studio checks
+
+- On a laptop with NVIDIA and AMD graphics, run the benchmark: both cards and Whole screen get a result. Auto then records with the better card.
 
 - Copy a long clip for Discord, paste it in a chat and play it there. Repeat with a trimmed part and Copy Original File.
 

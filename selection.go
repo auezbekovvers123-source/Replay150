@@ -79,6 +79,16 @@ func (r localReport) pick(c settings) (int, bool) {
 	}
 	return radeon, true
 }
+// startWith tries the encoder that measured best, then every other one.
+func startWith(best int) []int {
+	list := []int{best}
+	for _, e := range []int{0, radeon, directAMF, compatibility} {
+		if e != best {
+			list = append(list, e)
+		}
+	}
+	return list
+}
 func plan(c settings, nv, amd bool, r localReport) []int {
 	switch c.Encoder {
 	case automatic:

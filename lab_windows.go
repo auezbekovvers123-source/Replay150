@@ -320,6 +320,14 @@ func labRun(kind string, plan labPlan) (string, error) {
 	}
 	put("blocks.txt", spans.String())
 	res.work()
+	if !plan.self && twoCards() && res.comparedCards() {
+		best := res.winner()
+		if err := keepMeasured(best); err != nil {
+			writeLog("benchmark: the best encoder could not be kept: %v", err)
+		} else {
+			res.Advice = adviceFor(best, cfg.Encoder)
+		}
+	}
 	return res.write()
 }
 
@@ -414,7 +422,7 @@ func (l *lab) block(round, arm int, settle, length time.Duration) (labBlock, *se
 		if arm == armWindow {
 			put("slow.txt", "slow")
 		}
-	} else if arm == armWindow || arm == armScreen {
+	} else if arm >= armWindow {
 		c := l.cfg
 		c.Encoder, c.desk = l.encoder[arm], desk{}
 		if arm == armScreen {
@@ -525,7 +533,7 @@ func (l *lab) try(arm int, encoders []int) (string, error) {
 			}
 			labWhy(&b, s)
 			why = b.Problem
-			if arm == armWindow && l.focused() {
+			if arm != armScreen && l.focused() {
 				break
 			}
 			time.Sleep(2 * time.Second)
@@ -540,19 +548,32 @@ func (l *lab) measure() error {
 		arms = append(arms, armWindow)
 	} else {
 		skip := func(arm int, why string) {
-			l.res.Skipped = append(l.res.Skipped, armNames[arm]+" could not be tested. "+why)
-			writeLog("benchmark skips %s: %s", armNames[arm], why)
+			l.res.Skipped = append(l.res.Skipped, l.res.armName(arm)+" could not be tested. "+why)
+			writeLog("benchmark skips %s: %s", l.res.armName(arm), why)
 		}
 		plan := encoderPlan(l.cfg)
-		if why, err := l.try(armWindow, plan); err != nil {
-			return err
-		} else if why == "" {
-			arms = append(arms, armWindow)
-		} else {
-			skip(armWindow, why)
+		tests := map[int][]int{armWindow: plan}
+		if twoCards() { // Both are tested, whatever the setting is.
+			tests = map[int][]int{armWindow: {0}, armOther: {radeon, directAMF, compatibility}}
+			plan = startWith(0)
+		}
+		for _, arm := range []int{armWindow, armOther} {
+			if tests[arm] == nil {
+				continue
+			}
+			why, err := l.try(arm, tests[arm])
+			if err != nil {
+				return err
+			}
+			l.res.Encoders[arm], l.res.Using[arm] = l.encoder[arm], cardOf(l.encoder[arm])
+			if why == "" {
+				arms = append(arms, arm)
+			} else {
+				skip(arm, why)
+			}
 		}
 		why := ""
-		if l.desk, why = deskFor(l.h); l.desk.on {
+		if l.desk, why = findDesk(l.h); l.desk.on {
 			var err error
 			if why, err = l.try(armScreen, deskEncoders(plan, l.desk.vendor)); err != nil {
 				return err
@@ -561,6 +582,7 @@ func (l *lab) measure() error {
 			why = "The game is not fullscreen."
 		}
 		if why == "" {
+			l.res.Encoders[armScreen], l.res.Using[armScreen] = l.encoder[armScreen], cardOf(l.encoder[armScreen])
 			arms = append(arms, armScreen)
 		} else {
 			skip(armScreen, why)

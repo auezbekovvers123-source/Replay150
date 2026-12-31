@@ -15,6 +15,9 @@ func encoderPlan(c settings) []int {
 		return plan(c, false, false, localReport{})
 	}
 	detectOnce.Do(detectGPUs)
+	if best, ok := readMeasured(); ok && nvidia && amdGPU {
+		return startWith(best)
+	}
 	dir := filepath.Join(os.Getenv("USERPROFILE"), "Videos", "Replay150 Benchmarks")
 	files, _ := filepath.Glob(join(dir, "*.json"))
 	for i := len(files) - 1; i >= 0 && i >= len(files)-20; i-- {

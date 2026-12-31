@@ -1,5 +1,5 @@
 Unicode true
-Name "PlayItBack 3.2.0"
+Name "PlayItBack 3.3.0"
 OutFile "Replay150-Setup.exe"
 Icon "app.ico"
 UninstallIcon "app.ico"
@@ -77,7 +77,7 @@ Section
   StrCmp $upgrading "yes" +2
   WriteRegStr HKCU "${START}" "Replay150" '"$INSTDIR\Replay150.exe"'
   WriteRegStr HKCU "${APP}" "DisplayName" "PlayItBack"
-  WriteRegStr HKCU "${APP}" "DisplayVersion" "3.2.0"
+  WriteRegStr HKCU "${APP}" "DisplayVersion" "3.3.0"
   WriteRegStr HKCU "${APP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${APP}" "DisplayIcon" "$INSTDIR\Replay150.exe"
   System::Call 'shell32::SHChangeNotify(i 0x8000000, i 0, p 0, p 0)' ; Shows the new icon without signing out.
@@ -94,6 +94,8 @@ Section "Uninstall"
   StrCpy $INSTDIR "$LOCALAPPDATA\Replay150"
   DeleteRegValue HKCU "${START}" "Replay150"
   DeleteRegKey HKCU "${APP}"
+  DeleteRegValue HKCU "Software\Microsoft\DirectX\UserGpuPreferences" "$INSTDIR\Replay150.exe"
+  DeleteRegValue HKCU "Software\Microsoft\DirectX\UserGpuPreferences" "$INSTDIR\ffmpeg.exe"
   Delete "$SMPROGRAMS\PlayItBack.lnk"
   Delete "$INSTDIR\Replay150.exe"
   Delete "$INSTDIR\ffmpeg.exe"

@@ -70,6 +70,10 @@ func main() {
 		nativeStudio()
 		return
 	}
+	if len(os.Args) == 3 && os.Args[1] == "--screen" {
+		answerScreen(os.Args[2])
+		return
+	}
 	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "--benchmark") {
 		labMain(os.Args[1:])
 		return
@@ -938,7 +942,7 @@ func ready() {
 					screen, screenView, viewGame, screenRead = screenStretch(h), now, game, time.Now()
 					grab, grabNote = desk{}, ""
 					if selected.Grab == 1 {
-						grab, grabNote = deskFor(h)
+						grab, grabNote = findDesk(h)
 					}
 				}
 				if grab.on && refused[game].count >= 3 {
