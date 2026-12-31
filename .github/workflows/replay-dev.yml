@@ -69,23 +69,6 @@ jobs:
           $s = Get-AuthenticodeSignature PresentMon.exe
           "$($s.Status) $($s.SignerCertificate.Subject)"
           if ($s.Status -ne 'Valid') { exit 1 }
-          # PROBE
-          $d = "$env:LOCALAPPDATA\Replay150\Benchmark"; mkdir -Force $d | Out-Null
-          Get-CimInstance Win32_VideoController | Format-List Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution,CurrentRefreshRate
-          $c = Start-Process -PassThru "$pwd\check.exe" "--benchmark-scene self"
-          for ($i=0; $i -lt 60 -and -not (Test-Path "$d\scene.txt"); $i++) { Start-Sleep 1 }
-          $n = 0
-          foreach ($o in "", "--v2_metrics", "--no_track_display", "--no_track_display --no_track_gpu", "--no_track_display --no_track_gpu --no_track_input --v2_metrics --qpc_time", "--track_all") {
-            $n++
-            foreach ($who in "--process_id $($c.Id)", "") {
-              Remove-Item p.csv -ErrorAction SilentlyContinue
-              "=== [$o] [$who]"
-              cmd /c "PresentMon.exe $who $o --output_file p.csv --timed 4 --terminate_after_timed --no_console_stats --session_name Probe$n --stop_existing_session 2>&1"
-              if (Test-Path p.csv) { (Get-Content p.csv).Count; Get-Content p.csv -TotalCount 3; Import-Csv p.csv | Group-Object Application,PresentRuntime,PresentMode | Format-Table Count,Name -AutoSize }
-            }
-          }
-          "stop" | Out-File "$d\stop.txt"; Start-Sleep 2; Get-Content "$d\presents.txt"
-          # PROBE END
           $p = Start-Process -PassThru "$pwd\check.exe" --benchmark-check
           if (-not $p.WaitForExit(480000)) { $p.Kill(); "Took too long" }
           Get-Content benchmark-check.txt

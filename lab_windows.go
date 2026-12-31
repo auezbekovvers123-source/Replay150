@@ -147,32 +147,51 @@ func labTrace(dir, parent string) {
 		c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 		return c
 	}
-	var said strings.Builder
-	c := run("--process_id", target, "--output_file", join(dir, "frames.csv"), "--v2_metrics", "--qpc_time", "--no_console_stats", "--stop_existing_session")
-	c.Stdout, c.Stderr = &said, &said
-	if err := c.Start(); err != nil {
-		fail("PresentMon did not start. " + err.Error())
-		return
-	}
-	done := make(chan error, 1)
-	go func() { done <- c.Wait() }()
-	for {
+	// Some games and PCs never report when a frame reached the screen, and then
+	// PresentMon leaves the frame out. Frame times alone still work there.
+	trace := func(plain bool) bool {
+		args := []string{"--process_id", target, "--output_file", join(dir, "frames.csv"), "--v2_metrics", "--qpc_time", "--no_console_stats", "--stop_existing_session"}
+		if plain {
+			args = append(args, "--no_track_display", "--no_track_gpu", "--no_track_input")
+		}
+		var said strings.Builder
+		c := run(args...)
+		c.Stdout, c.Stderr = &said, &said
+		if err := c.Start(); err != nil {
+			fail("PresentMon did not start. " + err.Error())
+			return false
+		}
+		done := make(chan error, 1)
+		go func() { done <- c.Wait() }()
+		for {
+			select {
+			case <-done:
+				fail("PresentMon stopped. " + fmt.Sprintf("%.400s", said.String()))
+				return false
+			case <-time.After(200 * time.Millisecond):
+			}
+			_, stop := got("stop.txt")
+			_, change := got("plain.txt")
+			if stop || change && !plain || !alive(owner) {
+				break
+			}
+		}
+		run("--terminate_existing_session").Run() // Lets PresentMon finish its file.
 		select {
 		case <-done:
-			fail("PresentMon stopped. " + fmt.Sprintf("%.400s", said.String()))
-			return
-		case <-time.After(200 * time.Millisecond):
+		case <-time.After(15 * time.Second):
+			c.Process.Kill()
+			<-done
 		}
-		if _, stop := got("stop.txt"); stop || !alive(owner) {
-			break
-		}
+		return true
 	}
-	run("--terminate_existing_session").Run() // Lets PresentMon finish its file.
-	select {
-	case <-done:
-	case <-time.After(15 * time.Second):
-		c.Process.Kill()
-		<-done
+	if !trace(false) {
+		return
+	}
+	if _, stop := got("stop.txt"); !stop && alive(owner) {
+		if !trace(true) {
+			return
+		}
 	}
 	put("trace-done.txt", "done")
 }
@@ -283,7 +302,7 @@ func labRun(kind string, plan labPlan) (string, error) {
 	defer f.Close()
 	all, err := readFrames(bufio.NewReaderSize(f, 1<<20))
 	if err != nil {
-		return "", errors.New("Windows reported no frames for this game. " + err.Error() + ". Try the test scene.")
+		return "", errors.New("Windows reported no frames for this game. " + err.Error() + ". Try the test without a game.")
 	}
 	var spans strings.Builder
 	for i := range res.Blocks {
@@ -497,9 +516,26 @@ func (l *lab) measure() error {
 			return errors.New(strings.Join(l.res.Skipped, "\n\n"))
 		}
 	}
-	if info, err := os.Stat(join(labDir, "frames.csv")); err != nil || info.Size() < 2000 {
-		if !l.plan.self {
-			return errors.New("Windows reported no frames for this game. It may use Vulkan or OpenGL in a way that cannot be read. Try the test scene.")
+	if l.plan.self {
+		time.Sleep(3 * time.Second)
+	}
+	seen := func() bool {
+		info, err := os.Stat(join(labDir, "frames.csv"))
+		return err == nil && info.Size() > 2000
+	}
+	if !seen() {
+		l.res.Plain = true
+		if err := put("plain.txt", "plain"); err != nil {
+			return err
+		}
+		if err := l.focus(); err != nil {
+			return err
+		}
+		for i := 0; !seen(); i++ {
+			if i > 200 {
+				return errors.New("Windows reported no frames for this game. Try the test without a game.")
+			}
+			time.Sleep(100 * time.Millisecond)
 		}
 	}
 	signal(settings{SaveSound: 1}, addedTone())

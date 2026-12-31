@@ -71,7 +71,7 @@ func readFrames(src io.Reader) ([]labFrame, error) {
 	for i, name := range head {
 		col[strings.TrimPrefix(strings.TrimSpace(name), "\ufeff")] = i
 	}
-	for _, name := range []string{"SwapChainAddress", "CPUStartQPC", "FrameTime", "GPUBusy", "PresentMode", "DisplayLatency", "AllInputToPhotonLatency"} {
+	for _, name := range []string{"SwapChainAddress", "CPUStartQPC", "FrameTime"} {
 		if _, ok := col[name]; !ok {
 			return nil, fmt.Errorf("PresentMon did not report %s", name)
 		}
@@ -86,14 +86,22 @@ func readFrames(src io.Reader) ([]labFrame, error) {
 			continue // The last line can be cut short.
 		}
 		num := func(name string) float64 {
-			v, err := strconv.ParseFloat(strings.TrimSpace(row[col[name]]), 64)
+			i, ok := col[name] // Only frame times are always there.
+			if !ok {
+				return -1
+			}
+			v, err := strconv.ParseFloat(strings.TrimSpace(row[i]), 64)
 			if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 				return -1
 			}
 			return v
 		}
+		mode := ""
+		if i, ok := col["PresentMode"]; ok {
+			mode = strings.Clone(row[i])
+		}
 		at, err := strconv.ParseInt(strings.TrimSpace(row[col["CPUStartQPC"]]), 10, 64)
-		f := labFrame{at, num("FrameTime"), num("GPUBusy"), num("DisplayLatency"), num("AllInputToPhotonLatency"), strings.Clone(row[col["PresentMode"]])}
+		f := labFrame{at, num("FrameTime"), num("GPUBusy"), num("DisplayLatency"), num("AllInputToPhotonLatency"), mode}
 		if err != nil || f.took <= 0 {
 			continue
 		}
@@ -228,6 +236,7 @@ type labResult struct {
 	Control, ControlD effect // Two identical tests. FPS in percent, then delay in milliseconds.
 	Arms              []labArm
 	Capped            bool
+	Plain             bool // Windows did not say when frames reached the screen.
 	Trust             string
 }
 type labArm struct {
@@ -306,7 +315,7 @@ func (r *labResult) work() {
 	r.Control = r.between(off[:1], off[1:], blockFPS, true)
 	r.ControlD = r.between(off[:1], off[1:], blockDelay, false)
 	// A card with time to spare and frames that never vary mean something limits FPS.
-	r.Capped = r.Control.known() && r.Control.half() < 0.3 && typical(off, func(b labBlock) float64 { return b.GPU }) < 85
+	r.Capped = r.Control.known() && r.Control.half() < 0.3 && !r.Plain && typical(off, func(b labBlock) float64 { return b.GPU }) < 85
 	switch c := r.Control; {
 	case !c.known():
 		r.Trust = "none"
@@ -489,6 +498,7 @@ textarea{width:100%;height:270px;background:var(--card);color:var(--text);border
 <h1>{{.Answer}}</h1>
 <p class="trust {{.Trust}}"><b>{{if eq .Trust "good"}}Reliable{{else if eq .Trust "fair"}}Rough guide{{else if eq .Trust "poor"}}Too noisy{{else}}Not finished{{end}}.</b> {{.TrustText}}</p>
 {{if .Capped}}<p class="trust fair"><b>FPS looks limited.</b> The graphics card had time to spare and FPS hardly moved, so a limit or V-Sync can hide what recording costs. Turn the limit off and run it again to see it.</p>{{end}}
+{{if .Plain}}<p class="trust fair"><b>No delay figures.</b> Windows did not say when this game's pictures reached the screen, so only FPS was measured.</p>{{end}}
 {{range .Skipped}}<p class="trust fair"><b>Skipped.</b> {{.}}</p>{{end}}
 {{if .Arms}}<h2>Compared with nothing recording</h2>
 <p class="soft">Without recording: {{printf "%.0f" .FPS}} FPS, 1% low {{printf "%.0f" .Low1}}{{if gt .Delay 0.0}}, picture delay {{printf "%.1f" .Delay}} ms{{end}}{{if gt .Input 0.0}}, input lag {{printf "%.1f" .Input}} ms{{end}}.</p>

@@ -119,6 +119,10 @@ func TestLabReadsPresentMon(t *testing.T) {
 	if err != nil || len(all) != 6 || all[0].shown != -1 || all[5].felt != 30 || all[5].at != 900 {
 		t.Fatal(all, err)
 	}
+	plain, err := readFrames(strings.NewReader("Application,SwapChainAddress,CPUStartQPC,FrameTime,CPUBusy\na.exe,0xA,7,4.5,1\n"))
+	if err != nil || len(plain) != 1 || plain[0].took != 4.5 || plain[0].shown != -1 {
+		t.Fatal(plain, err)
+	}
 	for _, bad := range []string{"", "Application,ProcessID\n1,2\n", strings.SplitAfter(text, "\n")[0]} {
 		if _, err := readFrames(strings.NewReader(bad)); err == nil {
 			t.Fatal("accepted", bad)
