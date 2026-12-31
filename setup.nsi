@@ -1,5 +1,5 @@
 Unicode true
-Name "PlayItBack 3.1.1"
+Name "PlayItBack 3.1.2"
 OutFile "Replay150-Setup.exe"
 Icon "app.ico"
 UninstallIcon "app.ico"
@@ -58,7 +58,13 @@ Section
   File "README.txt"
   File "FFmpeg.txt"
   File "FFmpeg-License.txt"
+  ; It can still run from a benchmark. Windows allows renaming it then, not replacing it.
+  Delete "$INSTDIR\PresentMon.old"
+  Rename "$INSTDIR\PresentMon.exe" "$INSTDIR\PresentMon.old"
+  SetOverwrite try
   File "PresentMon.exe"
+  SetOverwrite on
+  Delete "$INSTDIR\PresentMon.old"
   File "/oname=PresentMon-License.txt" "assets/PresentMon-LICENSE.txt"
   File "/oname=Inter-License.txt" "assets/Inter-LICENSE.txt"
   File "/oname=Phosphor-License.txt" "assets/Phosphor-LICENSE.txt"
@@ -71,7 +77,7 @@ Section
   StrCmp $upgrading "yes" +2
   WriteRegStr HKCU "${START}" "Replay150" '"$INSTDIR\Replay150.exe"'
   WriteRegStr HKCU "${APP}" "DisplayName" "PlayItBack"
-  WriteRegStr HKCU "${APP}" "DisplayVersion" "3.1.1"
+  WriteRegStr HKCU "${APP}" "DisplayVersion" "3.1.2"
   WriteRegStr HKCU "${APP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${APP}" "DisplayIcon" "$INSTDIR\Replay150.exe"
   System::Call 'shell32::SHChangeNotify(i 0x8000000, i 0, p 0, p 0)' ; Shows the new icon without signing out.
@@ -95,6 +101,7 @@ Section "Uninstall"
   Delete "$INSTDIR\FFmpeg.txt"
   Delete "$INSTDIR\FFmpeg-License.txt"
   Delete "$INSTDIR\PresentMon.exe"
+  Delete "$INSTDIR\PresentMon.old"
   Delete "$INSTDIR\PresentMon-License.txt"
   Delete "$INSTDIR\Benchmark\*.*"
   RMDir "$INSTDIR\Benchmark"

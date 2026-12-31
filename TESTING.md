@@ -1,4 +1,4 @@
-# PlayItBack 3.1.1
+# PlayItBack 3.1.2
 
 The Windows x64 build was cross-compiled on Linux. No Windows hardware measurements were collected.
 
@@ -22,7 +22,7 @@ Tests cover settings, encoder argument generation, audio clock catch-up, silent 
 7. With a remembered game focused, move between monitors and resume from sleep. Verify fresh footage, successful playback and separate microphone audio after reconnecting USB headphones. Check that static menus do not restart FFmpeg.
 8. Test Settings > General with a disposable clip folder. Check that cleanup is off by default, confirmation can be cancelled, and unrelated files, earlier clips and trims stay untouched. Inspect the exported JSON for private information. Unplug and reconnect at 60 FPS with battery saver on, then off.
 
-## 3.1.1 Studio checks
+## 3.1.2 Studio checks
 
 - Settings > Recording > Benchmark: run both tests on a PC with a graphics card. Check that recording starts in the Game window and Whole screen steps, the report opens and PlayItBack comes back.
 - Decline the Windows permission prompt once. A message explains it and PlayItBack comes back.

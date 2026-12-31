@@ -176,7 +176,13 @@ func labTrace(dir, parent string) {
 				break
 			}
 		}
-		run("--terminate_existing_session").Run() // Lets PresentMon finish its file.
+		// Lets PresentMon finish its file. Neither may outlive the benchmark: a
+		// program that still runs keeps Setup from replacing its file.
+		if end := run("--terminate_existing_session"); end.Start() == nil {
+			late := time.AfterFunc(10*time.Second, func() { end.Process.Kill() })
+			end.Wait()
+			late.Stop()
+		}
 		select {
 		case <-done:
 		case <-time.After(15 * time.Second):
