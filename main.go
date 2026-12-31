@@ -70,6 +70,10 @@ func main() {
 		nativeStudio()
 		return
 	}
+	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "--benchmark") {
+		labMain(os.Args[1:])
+		return
+	}
 	mutex, _, e := kernel.NewProc("CreateMutexW").Call(0, 0, uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("Local\\Replay150Solo"))))
 	if mutex == 0 {
 		check(fmt.Errorf("Cannot check for another recorder: %v", e))
@@ -742,6 +746,32 @@ func ready() {
 				rememberPlace(q.Name)
 				at.Stage = "installing"
 				q.reply <- panelState{Config: cfg, Update: at}
+				stop()
+				for pending > 0 {
+					finish(<-result)
+				}
+				window.close()
+				systray.Quit()
+				return
+			case "benchmark":
+				if q.Name != "game" && q.Name != "scene" {
+					break
+				}
+				select {
+				case trimBusy <- true:
+				default:
+					problem = fmt.Errorf("A trim is still running. Try again in a moment.")
+				}
+				if problem != nil {
+					break
+				}
+				// It waits until this app has closed, and opens it again at the end.
+				if err := exec.Command(installed, "--benchmark", q.Name).Start(); err != nil {
+					<-trimBusy
+					problem = fmt.Errorf("The benchmark could not start. %v", err)
+					break
+				}
+				q.reply <- panelState{Config: cfg}
 				stop()
 				for pending > 0 {
 					finish(<-result)

@@ -17,7 +17,7 @@ jobs:
           go-version: '1.23.x'
           cache: false
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg nsis p7zip-full
-      - run: go test -race -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go profiles.go gallery.go library.go health.go sound.go player.go reel.go logfile.go player_test.go capture_start_test.go library_test.go studio_next_test.go maintenance.go maintenance_test.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_state.go update_test.go bench_stats.go bench_stats_test.go desktop.go desktop_test.go sync_test.go status.go status_test.go canvas.go shape.go typeset.go icons_data.go ui.go controls.go app.go logo.go app_home.go app_clips.go app_player.go app_games.go app_settings.go app_check.go check.go check_test.go canvas_test.go app_test.go
+      - run: go test -race -tags benchmark -v settings.go ring.go jobs.go clock.go studio.go profiles.go gallery.go library.go health.go sound.go player.go reel.go logfile.go player_test.go capture_start_test.go library_test.go studio_next_test.go maintenance.go maintenance_test.go settings_test.go reliability_test.go harness_test.go selection.go selection_test.go update.go update_state.go update_test.go bench_stats.go bench_stats_test.go desktop.go desktop_test.go sync_test.go status.go status_test.go canvas.go shape.go typeset.go icons_data.go ui.go controls.go app.go logo.go app_home.go app_clips.go app_player.go app_games.go app_settings.go app_check.go check.go check_test.go canvas_test.go app_test.go lab.go lab_test.go
       - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -mod=vendor -buildvcs=false -ldflags="-H windowsgui -s -w" -o Replay150.exe .
       - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags benchmark -buildvcs=false -ldflags="-H windowsgui -s -w" -o Replay150-Benchmark.exe bench_counters_windows.go gpu_windows.go audio.go process_windows.go clock.go bench_dx_windows.go scene_shader.go bench_stats.go bench_windows.go selection.go settings.go sound.go ring.go jobs.go
       - run: test -s Replay150.exe && test -s Replay150-Benchmark.exe
@@ -35,6 +35,8 @@ jobs:
           echo "3b65e77b41b88a3e7122036168f328dfa844aca77fc4c58bcf00b2d16619082d  $RUNNER_TEMP/previous.exe" | sha256sum -c -
           7z e "$RUNNER_TEMP/previous.exe" -o"$RUNNER_TEMP/media" ffmpeg.exe
           echo "ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07  $RUNNER_TEMP/media/ffmpeg.exe" | sha256sum -c -
+          curl -fsSL --retry 5 https://github.com/GameTechDev/PresentMon/releases/download/v2.6.1/PresentMon-2.6.1-x64.exe -o PresentMon.exe
+          echo "809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a  PresentMon.exe" | sha256sum -c -
           makensis -V2 -DFFMPEG="$RUNNER_TEMP/media/ffmpeg.exe" setup.nsi
           sha256sum Replay150-Setup.exe Replay150-Benchmark.exe > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
@@ -45,10 +47,45 @@ jobs:
             Replay150-Benchmark.exe
             SHA256SUMS.txt
           retention-days: 14
+  # Measures a scene that counts its own frames, on real Windows.
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - shell: bash
+        run: |
+          curl -fsSL --retry 5 https://github.com/GameTechDev/PresentMon/releases/download/v2.6.1/PresentMon-2.6.1-x64.exe -o PresentMon.exe
+          echo "809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a  PresentMon.exe" | sha256sum -c -
+          go build -mod=vendor -buildvcs=false -o check.exe .
+      - shell: pwsh
+        run: |
+          $s = Get-AuthenticodeSignature PresentMon.exe
+          "$($s.Status) $($s.SignerCertificate.Subject)"
+          if ($s.Status -ne 'Valid') { exit 1 }
+          $p = Start-Process -PassThru "$pwd\check.exe" --benchmark-check
+          if (-not $p.WaitForExit(480000)) { $p.Kill(); "Took too long" }
+          Get-Content benchmark-check.txt
+          Get-ChildItem "$env:LOCALAPPDATA\Replay150\Benchmark" -ErrorAction SilentlyContinue
+          Get-Content "$env:LOCALAPPDATA\Replay150\Benchmark\*failed.txt" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: measurement-check
+          path: benchmark-check.*
+          if-no-files-found: ignore
+          retention-days: 14
   # Publishes a version once: when release-notes/<currentVersion>.md exists and
   # that release does not. The in-app updater reads the link and hash in the body.
   publish:
-    needs: verify
+    needs: [verify, measure]
     if: github.ref == 'refs/heads/claude/sharp-cray-6dlece'
     runs-on: ubuntu-latest
     timeout-minutes: 10

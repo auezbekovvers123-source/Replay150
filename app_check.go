@@ -40,6 +40,18 @@ func (a *app) poll(d time.Duration) {
 	})
 }
 
+// benchmark explains what happens before the app closes for it.
+func (a *app) benchmark(kind string) {
+	s := &sheet{title: "Benchmark in your game", wide: 460, ok: "Start", cancel: "Cancel",
+		text: "PlayItBack closes and clears the current replay. Windows asks for permission to read frame times.\n\nThen open your game fullscreen and keep doing the same thing, such as walking around a practice range. A sound tells you when it starts and when it is done, about 11 minutes later. Then the result opens.\n\nPress Ctrl+Alt+End to stop.",
+		yes:  func() { a.sync(panelRequest{Action: "benchmark", Name: kind}) }}
+	if kind == "scene" {
+		s.title = "Benchmark without a game"
+		s.text = "PlayItBack closes and clears the current replay. Windows asks for permission to read frame times.\n\nThen a test scene fills your screen for about 11 minutes. Leave the PC alone until the result opens.\n\nPress Ctrl+Alt+End to stop."
+	}
+	a.present(s)
+}
+
 func (a *app) checkRecording() {
 	if a.state.Check != nil {
 		a.showCheck()
