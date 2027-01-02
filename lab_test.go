@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // madeUp is a PC whose true cost of recording is known.
@@ -156,7 +157,7 @@ func TestLabPage(t *testing.T) {
 // Numbers like those of a laptop with an RTX 3060 and Radeon graphics.
 func TestLabPicksTheBetterCard(t *testing.T) {
 	run := func(nv, amd float64) labResult {
-		r := labResult{Kind: "scene", Using: [6]string{2: "NVIDIA", 4: "AMD"}, Encoders: [6]int{2: 0, 4: radeon}}
+		r := labResult{Kind: "scene", Using: [len(armNames)]string{2: "NVIDIA", 4: "AMD"}, Encoders: [len(armNames)]int{2: 0, 4: radeon}}
 		for n, order := range labOrder([]int{armOff, armOffAgain, armWindow, armOther}) {
 			for i, arm := range order {
 				small := 0.1 * float64(i%3)
@@ -202,7 +203,7 @@ func TestLabPicksTheBetterCard(t *testing.T) {
 
 func TestLabGameFirst(t *testing.T) {
 	run := func(loss, speed float64) labResult {
-		r := labResult{Kind: "scene", GentleOf: armScreen, Using: [6]string{2: "AMD", 3: "AMD"}}
+		r := labResult{Kind: "scene", GentleOf: armScreen, Using: [len(armNames)]string{2: "AMD", 3: "AMD"}}
 		for n, order := range labOrder([]int{armOff, armOffAgain, armWindow, armScreen, armGentle}) {
 			for i, arm := range order {
 				small := 0.1 * float64(i%3)
@@ -222,5 +223,26 @@ func TestLabGameFirst(t *testing.T) {
 		if wins, known := r.gentleWins(); wins || !known {
 			t.Fatal(x, wins, known)
 		}
+	}
+}
+
+func TestLabHookAdvice(t *testing.T) {
+	for hook, want := range map[float64]string{2: "A hook costs less", 7.8: "A hook is not clearly", 15: "Whole screen costs less"} {
+		r := labResult{Kind: "scene"}
+		for n, order := range labOrder([]int{armOff, armOffAgain, armScreen, armHook}) {
+			for i, arm := range order {
+				low := 173 * (1 - map[int]float64{armScreen: 7.8, armHook: hook}[arm]/100)
+				r.Blocks = append(r.Blocks, labBlock{Round: n + 1, Arm: arm, FPS: 191, Low1: low + 0.1*float64(i%3), Delay: 9, Input: -1, GPU: 97, Speed: 1})
+			}
+		}
+		if r.work(); !strings.HasPrefix(r.hookAdvice(armScreen), want) || r.comparedCards() {
+			t.Fatal(hook, r.hookAdvice(armScreen))
+		}
+	}
+	c := defaults
+	c.hook, c.hookSize, c.Encoder, c.Height, c.AudioKbps = `\\.\pipe\x`, [2]int{1920, 1080}, directAMF, 0, 0
+	got := strings.Join(c.args(9, time.Now()), " ")
+	if !strings.Contains(got, "-video_size 1920x1080") || !strings.Contains(got, "-filter_complex [0:v]setpts") || strings.Contains(got, "gfxcapture") || strings.Contains(got, "hw_device") || !strings.Contains(got, "h264_amf") {
+		t.Fatal(got)
 	}
 }

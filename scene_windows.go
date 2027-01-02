@@ -57,13 +57,22 @@ func labScene(self bool) {
 	raise()
 	put("scene.txt", fmt.Sprintf("%d %.3f", hwnd, load))
 	times := make([]int64, 0, 1<<20)
-	slow := false
+	slow, order := false, ""
 	look := time.Now()
 	for {
 		if now := time.Now(); now.Sub(look) > 250*time.Millisecond {
 			look = now
 			if _, stop := got("stop.txt"); stop {
 				break
+			}
+			if now, _ := got("hook.txt"); now != order {
+				if order = now; s.hook != nil {
+					s.hook.stop(s)
+					s.hook = nil
+				}
+				if order != "" {
+					s.hook = s.hookStart(order)
+				}
 			}
 			if self {
 				_, slow = got("slow.txt")
@@ -97,6 +106,8 @@ func labScene(self bool) {
 
 type sceneView struct {
 	swap, ctx, view, clock uintptr
+	dev, buf               uintptr
+	hook                   *sceneHook
 	flags                  uintptr
 	w, h                   int
 	result                 uintptr // What Windows said about the last frame.
@@ -130,6 +141,7 @@ func newScene(hwnd uintptr, w, h int, self bool) *sceneView {
 	texture := syscall.GUID{Data1: 0x6f15aaf2, Data2: 0xd208, Data3: 0x4e89, Data4: [8]byte{0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c}}
 	checkHR(com(s.swap, 9, 0, uintptr(unsafe.Pointer(&texture)), uintptr(unsafe.Pointer(&buf))))
 	checkHR(com(dev, 9, buf, 0, uintptr(unsafe.Pointer(&s.view))))
+	s.dev, s.buf = dev, buf
 	com(s.ctx, 24, 4) // Triangles.
 	about := [6]uint32{16, 2, 4, 0x10000, 0, 0}
 	checkHR(com(dev, 3, uintptr(unsafe.Pointer(&about)), 0, uintptr(unsafe.Pointer(&s.clock))))
@@ -172,6 +184,9 @@ func (s *sceneView) frame(load float64) {
 		area := [6]float32{0, 0, float32(float64(s.w) * min(left, 1)), float32(s.h), 0, 1}
 		com(s.ctx, 44, 1, uintptr(unsafe.Pointer(&area)))
 		com(s.ctx, 13, 3, 0)
+	}
+	if s.hook != nil {
+		s.hook.step(s)
 	}
 	if s.result = com(s.swap, 8, 0, s.flags); int32(s.result) < 0 {
 		panic(fmt.Sprintf("Windows stopped showing it (0x%x).", uint32(s.result)))

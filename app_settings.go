@@ -93,6 +93,7 @@ func (a *app) recordingPart(x float32, y *float32, w float32, section func(strin
 	section("Benchmark", []row{
 		{id: "set/lab", icon: "gauge", tint: 0x2fa36bff, title: "Test in your game", note: "Shows what recording costs in FPS and input lag. Takes 11 to 20 minutes", button: "Start…", off: len(a.state.Games) == 0, click: func() { a.benchmark("game") }},
 		{id: "set/scene", icon: "monitor", tint: 0x5b7cfaff, title: "Test without a game", note: "Plays a test scene by itself. Best for comparing PCs", button: "Start…", click: func() { a.benchmark("scene") }},
+		{id: "set/hook", icon: "sparkle", tint: 0x8a63e8ff, title: "Test a game hook", note: "An experiment in the test scene only. Takes about 11 minutes", button: "Start…", click: func() { a.benchmark("hook") }},
 	}, "Every result says how sure it is.")
 	grab := a.pick(17, "monitor", 0x2f8fd8ff, "Capture", "Whole screen can lower input lag in fullscreen games")
 	foot := "Try Whole screen if a game feels slower while recording. You can also choose it for one game in Games. It records anything shown on top of the game, such as notifications."

@@ -49,6 +49,10 @@ func (a *app) benchmark(kind string) {
 		s.title = "Benchmark without a game"
 		s.text = "PlayItBack closes and clears the current replay. Windows asks for permission to read frame times.\n\nThen a test scene fills your screen for 11 to 20 minutes. Leave the PC alone until the result opens.\n\nPress Ctrl+Alt+End to stop."
 	}
+	if kind == "hook" {
+		s.title = "Test a game hook"
+		s.text = "PlayItBack closes and clears the current replay. Windows asks for permission to read frame times.\n\nA test scene then fills your screen for about 11 minutes and copies its own picture, as a hook inside a game would. Your games are not touched. Leave the PC alone until the result opens.\n\nPress Ctrl+Alt+End to stop."
+	}
 	a.present(s)
 }
 

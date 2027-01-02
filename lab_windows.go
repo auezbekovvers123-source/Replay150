@@ -60,6 +60,11 @@ func labMain(args []string) {
 		labScene(len(args) > 1)
 	case args[0] == "--benchmark-trace" && len(args) == 3:
 		labTrace(args[1], args[2])
+	case args[0] == "--benchmark-hook-check":
+		if err := hookCheck(); err != nil {
+			os.WriteFile("benchmark-check.hook.txt", []byte("FAILED: "+err.Error()), 0600)
+			os.Exit(1)
+		}
 	case args[0] == "--benchmark-ease" && len(args) == 2:
 		easeCheck(args[1])
 	case args[0] == "--benchmark-check":
@@ -205,8 +210,12 @@ func labTrace(dir, parent string) {
 }
 
 func labRun(kind string, plan labPlan) (string, error) {
-	if kind != "game" && kind != "scene" {
+	if kind != "game" && kind != "scene" && kind != "hook" {
 		return "", errors.New("Start the benchmark from Settings in PlayItBack.")
+	}
+	hook := kind == "hook"
+	if hook {
+		kind = "scene"
 	}
 	name := uintptr(unsafe.Pointer(wide("Local\\Replay150Solo")))
 	for i := 0; ; i++ { // The recorder is closing.
@@ -291,7 +300,7 @@ func labRun(kind string, plan labPlan) (string, error) {
 	}
 	res.PC = thisPC()
 	res.Recording = labSettings(cfg)
-	l := &lab{h: h, game: game, cfg: cfg, plan: plan, res: res, helper: helper, deadline: time.Now().Add(40 * time.Minute)}
+	l := &lab{h: h, game: game, cfg: cfg, plan: plan, res: res, helper: helper, hook: hook, deadline: time.Now().Add(40 * time.Minute)}
 	if cfg.Shape == autoShape {
 		l.cfg.screen = screenStretch(h)
 	}
@@ -330,6 +339,9 @@ func labRun(kind string, plan labPlan) (string, error) {
 		} else {
 			res.Advice = adviceFor(m.Encoder, cfg.Encoder) + " Run the test again to try a gentler way to record."
 		}
+	}
+	if hook {
+		res.Advice = res.hookAdvice(l.hookAgainst)
 	}
 	if wins, known := res.gentleWins(); known && !plan.self {
 		m := readMeasured()
@@ -398,15 +410,17 @@ func stopKeys() bool {
 }
 
 type lab struct {
-	h        uintptr
-	game     string
-	cfg      settings
-	plan     labPlan
-	res      *labResult
-	helper   syscall.Handle
-	deadline time.Time
-	encoder  [len(armNames)]int
-	desk     desk
+	h           uintptr
+	game        string
+	cfg         settings
+	plan        labPlan
+	res         *labResult
+	helper      syscall.Handle
+	deadline    time.Time
+	encoder     [len(armNames)]int
+	desk        desk
+	hook        bool // Compares a hook inside the scene with the best method outside it.
+	hookAgainst int
 }
 
 var errLabStopped = errors.New("The benchmark was stopped before enough rounds were finished.")
@@ -446,6 +460,15 @@ func (l *lab) block(round, arm int, settle, length time.Duration) (labBlock, *se
 		c.gentle = arm == armGentle
 		if arm == armScreen || arm == armGentle && l.res.GentleOf == armScreen {
 			c.desk = l.desk
+		}
+		if arm == armHook {
+			name, err := orderHook(c.FPS)
+			if err != nil {
+				b.Problem = err.Error()
+				return b, nil, nil
+			}
+			size := windowSize(l.h)
+			c.hook, c.hookSize = name, [2]int{int(size[0]), int(size[1])}
 		}
 		s = begin(l.h, c, l.game, nil)
 		// A busy PC can need many seconds to start. The app waits this long too.
@@ -534,6 +557,9 @@ func labWhy(b *labBlock, s *session) {
 	}
 }
 func (l *lab) end(s *session) {
+	if l.hook {
+		os.Remove(join(labDir, "hook.txt"))
+	}
 	if s != nil {
 		s.kill("benchmark step finished")
 		<-s.done
@@ -620,7 +646,21 @@ func (l *lab) measure() error {
 		} else {
 			skip(armScreen, why)
 		}
-		if len(arms) == 3 || len(arms) == 4 && tests[armOther] == nil {
+		if l.hook && len(arms) > 2 {
+			best := arms[len(arms)-1] // The whole screen when it works.
+			l.encoder[armHook] = l.encoder[best]
+			l.res.Using[armHook] = l.res.Using[best]
+			arms = []int{armOff, armOffAgain, best}
+			why, err := l.try(armHook, []int{l.encoder[best]})
+			if err != nil {
+				return err
+			}
+			if why != "" {
+				return errors.New("The hook could not be tested. " + why)
+			}
+			arms = append(arms, armHook)
+			l.hookAgainst = best
+		} else if len(arms) == 3 || len(arms) == 4 && tests[armOther] == nil {
 			l.res.GentleOf = arms[len(arms)-1] // The whole screen when it works.
 			l.encoder[armGentle] = l.encoder[l.res.GentleOf]
 			if why, err := l.try(armGentle, []int{l.encoder[armGentle]}); err != nil {

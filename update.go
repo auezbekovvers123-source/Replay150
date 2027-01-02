@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const currentVersion = "v3.4.0"
+const currentVersion = "v3.5.0"
 const repository = "auezbekovvers123-source/Replay150"
 
 var versionPattern = regexp.MustCompile(`^v(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})(?:-beta\.([1-9][0-9]{0,7}))?$`)

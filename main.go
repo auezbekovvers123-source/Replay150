@@ -769,7 +769,7 @@ func ready() {
 				systray.Quit()
 				return
 			case "benchmark":
-				if q.Name != "game" && q.Name != "scene" {
+				if q.Name != "game" && q.Name != "scene" && q.Name != "hook" {
 					break
 				}
 				select {

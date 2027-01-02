@@ -25,9 +25,10 @@ const (
 	armScreen
 	armOther  // Game window again, with the other graphics card.
 	armGentle // The best method, with the game's graphics work first.
+	armHook   // Copied inside the test scene, as a game hook does.
 )
 
-var armNames = [...]string{"Nothing recording", "Nothing recording, again", "Game window", "Whole screen", "Game window", "Game first"}
+var armNames = [...]string{"Nothing recording", "Nothing recording, again", "Game window", "Whole screen", "Game window", "Game first", "Hook inside the scene"}
 
 // labOrder gives a balanced order for each round, so warming up, other programs
 // and what came just before affect every arm equally.
@@ -347,7 +348,7 @@ func (r *labResult) work() {
 		r.Trust = "poor"
 	}
 	r.Arms = nil
-	for _, a := range []int{armWindow, armOther, armScreen, armGentle} {
+	for _, a := range []int{armWindow, armOther, armScreen, armGentle, armHook} {
 		x := labArm{Arm: a, Name: r.armName(a), Mode: mode(a), OffMode: mode(off...), Speed: typical([]int{a}, func(b labBlock) float64 { return b.Speed })}
 		if x.FPS = r.between(off, []int{a}, blockFPS, true); !x.FPS.known() {
 			continue
@@ -605,6 +606,20 @@ func cardOf(encoder int) string {
 		return "NVIDIA"
 	}
 	return "AMD"
+}
+
+// hookAdvice compares the hook with the best method that stays outside games.
+func (r *labResult) hookAdvice(other int) string {
+	if r.Trust != "good" && r.Trust != "fair" || !r.between([]int{other}, []int{armHook}, blockLow, true).known() {
+		return ""
+	}
+	switch n := r.better(other, armHook); {
+	case n > 0:
+		return "A hook costs less than " + armNames[other] + " here. It could only ever be used in games without anti-cheat, so not in VALORANT."
+	case n < 0:
+		return armNames[other] + " costs less than a hook here, so a hook is not worth it."
+	}
+	return "A hook is not clearly better than " + armNames[other] + " here, so it is not worth it."
 }
 
 // gentleWins is true when putting the game first cost less and no video was lost.

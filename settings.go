@@ -21,8 +21,10 @@ type settings struct {
 	Folder                                                                                               string
 	screen                                                                                               [2]int // Shape of a stretched screen, found when a capture starts.
 	desk                                                                                                 desk   // Set when a capture reads the whole screen.
-	gentle                                                                                               bool   // Lets the game's graphics work go first.
-	Grab                                                                                                 int    // 0 captures the game window, 1 the whole screen.
+	hook                                                                                                 string // Pipe with raw pictures from the benchmark's own scene.
+	hookSize                                                                                             [2]int
+	gentle                                                                                               bool // Lets the game's graphics work go first.
+	Grab                                                                                                 int  // 0 captures the game window, 1 the whole screen.
 }
 
 const autoShape = 3
@@ -190,14 +192,26 @@ func (c settings) args(hwnd uintptr, origin time.Time) []string {
 	if c.Encoder == compatibility && !c.desk.on {
 		filter += ",hwdownload,format=bgra,format=nv12"
 	}
+	if c.hook != "" {
+		filter = fmt.Sprintf("[%d:v]%s", min(c.AudioKbps, 1), timing)
+		if c.Height != 0 {
+			filter += fmt.Sprintf(",scale=-2:%d", c.Height)
+		}
+	}
 	filter += "[v]"
 	dual := c.Mic == 1 && c.AudioKbps > 0
 	if dual {
 		filter += ";[0:a]asplit=2[x][y];[x]pan=stereo|c0=c0|c1=c1[game];[y]pan=stereo|c0=c2|c1=c3[mic]"
 	}
 	a := []string{"-hide_banner", "-init_hw_device", device, "-filter_hw_device", "gpu", "-loglevel", "error", "-nostdin"}
+	if c.hook != "" {
+		a = []string{"-hide_banner", "-loglevel", "error", "-nostdin"}
+	}
 	if c.AudioKbps > 0 {
 		a = append(a, "-analyzeduration", "1", "-probesize", "32", "-f", "s16le", "-ar", "48000", "-ac", strconv.Itoa(2+2*c.Mic), "-i", "pipe:0")
+	}
+	if c.hook != "" {
+		a = append(a, "-f", "rawvideo", "-pixel_format", "rgb0", "-video_size", fmt.Sprintf("%dx%d", c.hookSize[0], c.hookSize[1]), "-framerate", strconv.Itoa(c.FPS), "-use_wallclock_as_timestamps", "1", "-i", c.hook)
 	}
 	if c.Encoder == compatibility {
 		// Bound CPU scaling workers on hybrid laptops.
