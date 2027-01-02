@@ -21,6 +21,7 @@ type settings struct {
 	Folder                                                                                               string
 	screen                                                                                               [2]int // Shape of a stretched screen, found when a capture starts.
 	desk                                                                                                 desk   // Set when a capture reads the whole screen.
+	gentle                                                                                               bool   // Lets the game's graphics work go first.
 	Grab                                                                                                 int    // 0 captures the game window, 1 the whole screen.
 }
 

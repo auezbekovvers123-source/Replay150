@@ -23,10 +23,11 @@ const (
 	armOffAgain
 	armWindow
 	armScreen
-	armOther // Game window again, with the other graphics card.
+	armOther  // Game window again, with the other graphics card.
+	armGentle // The best method, with the game's graphics work first.
 )
 
-var armNames = [...]string{"Nothing recording", "Nothing recording, again", "Game window", "Whole screen", "Game window"}
+var armNames = [...]string{"Nothing recording", "Nothing recording, again", "Game window", "Whole screen", "Game window", "Game first"}
 
 // labOrder gives a balanced order for each round, so warming up, other programs
 // and what came just before affect every arm equally.
@@ -246,6 +247,7 @@ type labResult struct {
 	Skipped           []string
 	Using             [len(armNames)]string // The graphics card that recorded.
 	Encoders          [len(armNames)]int
+	GentleOf          int    // The method that armGentle repeats.
 	Advice            string `json:",omitempty"`
 	Blocks            []labBlock
 	FPS, Low1         float64
@@ -345,7 +347,7 @@ func (r *labResult) work() {
 		r.Trust = "poor"
 	}
 	r.Arms = nil
-	for _, a := range []int{armWindow, armOther, armScreen} {
+	for _, a := range []int{armWindow, armOther, armScreen, armGentle} {
 		x := labArm{Arm: a, Name: r.armName(a), Mode: mode(a), OffMode: mode(off...), Speed: typical([]int{a}, func(b labBlock) float64 { return b.Speed })}
 		if x.FPS = r.between(off, []int{a}, blockFPS, true); !x.FPS.known() {
 			continue
@@ -477,6 +479,9 @@ func (r *labResult) winner() int {
 	return -1
 }
 func (r labResult) armName(a int) string {
+	if a == armGentle && r.GentleOf != 0 {
+		return r.armName(r.GentleOf) + ", game first"
+	}
 	if r.Using[a] == "" {
 		return armNames[a]
 	}
@@ -600,6 +605,19 @@ func cardOf(encoder int) string {
 		return "NVIDIA"
 	}
 	return "AMD"
+}
+
+// gentleWins is true when putting the game first cost less and no video was lost.
+func (r *labResult) gentleWins() (wins, known bool) {
+	if r.Trust != "good" && r.Trust != "fair" || r.GentleOf == 0 || !r.between([]int{r.GentleOf}, []int{armGentle}, blockLow, true).known() {
+		return false, false
+	}
+	for _, a := range r.Arms {
+		if a.Arm == armGentle && a.Speed < 0.95 {
+			return false, true
+		}
+	}
+	return r.better(r.GentleOf, armGentle) > 0, true
 }
 
 // adviceFor says what the result means for the Encoder setting.

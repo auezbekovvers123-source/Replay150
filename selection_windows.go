@@ -16,8 +16,8 @@ func planFor(c settings) []int {
 		return plan(c, false, false, localReport{})
 	}
 	detectOnce.Do(detectGPUs)
-	if best, ok := readMeasured(); ok && nvidia && amdGPU {
-		return startWith(best)
+	if m := readMeasured(); m.Encoder >= 0 && nvidia && amdGPU {
+		return startWith(m.Encoder)
 	}
 	dir := filepath.Join(os.Getenv("USERPROFILE"), "Videos", "Replay150 Benchmarks")
 	files, _ := filepath.Glob(join(dir, "*.json"))

@@ -156,7 +156,7 @@ func TestLabPage(t *testing.T) {
 // Numbers like those of a laptop with an RTX 3060 and Radeon graphics.
 func TestLabPicksTheBetterCard(t *testing.T) {
 	run := func(nv, amd float64) labResult {
-		r := labResult{Kind: "scene", Using: [5]string{2: "NVIDIA", 4: "AMD"}, Encoders: [5]int{2: 0, 4: radeon}}
+		r := labResult{Kind: "scene", Using: [6]string{2: "NVIDIA", 4: "AMD"}, Encoders: [6]int{2: 0, 4: radeon}}
 		for n, order := range labOrder([]int{armOff, armOffAgain, armWindow, armOther}) {
 			for i, arm := range order {
 				small := 0.1 * float64(i%3)
@@ -197,5 +197,30 @@ func TestLabPicksTheBetterCard(t *testing.T) {
 	}
 	if l := startWith(directAMF); len(l) != 4 || l[0] != directAMF || l[1] != 0 {
 		t.Fatal(l)
+	}
+}
+
+func TestLabGameFirst(t *testing.T) {
+	run := func(loss, speed float64) labResult {
+		r := labResult{Kind: "scene", GentleOf: armScreen, Using: [6]string{2: "AMD", 3: "AMD"}}
+		for n, order := range labOrder([]int{armOff, armOffAgain, armWindow, armScreen, armGentle}) {
+			for i, arm := range order {
+				small := 0.1 * float64(i%3)
+				low := 173 * (1 - map[int]float64{armWindow: 15.7, armScreen: 7.8, armGentle: loss}[arm]/100)
+				r.Blocks = append(r.Blocks, labBlock{Round: n + 1, Arm: arm, FPS: 191 + small, Low1: low + small, Delay: 9 + small, Input: -1, GPU: 97, Speed: speed})
+			}
+		}
+		r.work()
+		return r
+	}
+	r := run(2, 1)
+	if wins, known := r.gentleWins(); !wins || !known || r.Answer() != "Whole screen, AMD, game first is best here" || r.comparedCards() {
+		t.Fatal(wins, known, r.Answer())
+	}
+	for _, x := range [][2]float64{{7.8, 1}, {12, 1}, {2, 0.8}} { // No gain, worse, and a gain that loses video.
+		r := run(x[0], x[1])
+		if wins, known := r.gentleWins(); wins || !known {
+			t.Fatal(x, wins, known)
+		}
 	}
 }

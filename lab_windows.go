@@ -60,6 +60,8 @@ func labMain(args []string) {
 		labScene(len(args) > 1)
 	case args[0] == "--benchmark-trace" && len(args) == 3:
 		labTrace(args[1], args[2])
+	case args[0] == "--benchmark-ease" && len(args) == 2:
+		easeCheck(args[1])
 	case args[0] == "--benchmark-check":
 		if err := labCheck(); err != nil {
 			os.WriteFile("benchmark-check.txt", []byte("FAILED: "+err.Error()), 0600)
@@ -321,11 +323,27 @@ func labRun(kind string, plan labPlan) (string, error) {
 	put("blocks.txt", spans.String())
 	res.work()
 	if !plan.self && twoCards() && res.comparedCards() {
-		best := res.winner()
-		if err := keepMeasured(best); err != nil {
+		m := readMeasured()
+		m.Encoder, m.Driver = res.winner(), res.PC.Driver
+		if err := keepMeasured(m); err != nil {
 			writeLog("benchmark: the best encoder could not be kept: %v", err)
 		} else {
-			res.Advice = adviceFor(best, cfg.Encoder)
+			res.Advice = adviceFor(m.Encoder, cfg.Encoder) + " Run the test again to try a gentler way to record."
+		}
+	}
+	if wins, known := res.gentleWins(); known && !plan.self {
+		m := readMeasured()
+		if res.GentleOf == armScreen {
+			m.GentleScreen = wins
+		} else {
+			m.GentleWindow = wins
+		}
+		if err := keepMeasured(m); err != nil {
+			writeLog("benchmark: the graphics priority could not be kept: %v", err)
+		} else if wins {
+			res.Advice = "Letting the game go first costs less here, so PlayItBack now records that way for " + armNames[res.GentleOf] + "."
+		} else {
+			res.Advice = "Letting the game go first did not help here, so PlayItBack records as before."
 		}
 	}
 	return res.write()
@@ -425,7 +443,8 @@ func (l *lab) block(round, arm int, settle, length time.Duration) (labBlock, *se
 	} else if arm >= armWindow {
 		c := l.cfg
 		c.Encoder, c.desk = l.encoder[arm], desk{}
-		if arm == armScreen {
+		c.gentle = arm == armGentle
+		if arm == armScreen || arm == armGentle && l.res.GentleOf == armScreen {
 			c.desk = l.desk
 		}
 		s = begin(l.h, c, l.game, nil)
@@ -451,6 +470,12 @@ func (l *lab) block(round, arm int, settle, length time.Duration) (labBlock, *se
 				b.Problem = "No video arrived for 20 seconds"
 				return b, s, nil
 			}
+		}
+	}
+	if s != nil && s.eased != nil {
+		if err := <-s.eased; err != nil {
+			b.Problem = "Windows did not let the game go first. " + err.Error()
+			return b, s, nil
 		}
 	}
 	began, before := time.Now(), int64(0)
@@ -553,7 +578,15 @@ func (l *lab) measure() error {
 		}
 		plan := encoderPlan(l.cfg)
 		tests := map[int][]int{armWindow: plan}
-		if twoCards() { // Both are tested, whatever the setting is.
+		// Both cards are tested, whatever the setting is, until one has won with this driver.
+		kept := readMeasured()
+		if kept.known && kept.Driver != "" && kept.Driver != l.res.PC.Driver {
+			kept.known = false
+		}
+		if twoCards() && kept.known {
+			plan = startWith(max(kept.Encoder, 0))
+			tests[armWindow] = plan
+		} else if twoCards() {
 			tests = map[int][]int{armWindow: {0}, armOther: {radeon, directAMF, compatibility}}
 			plan = startWith(0)
 		}
@@ -586,6 +619,17 @@ func (l *lab) measure() error {
 			arms = append(arms, armScreen)
 		} else {
 			skip(armScreen, why)
+		}
+		if len(arms) == 3 || len(arms) == 4 && tests[armOther] == nil {
+			l.res.GentleOf = arms[len(arms)-1] // The whole screen when it works.
+			l.encoder[armGentle] = l.encoder[l.res.GentleOf]
+			if why, err := l.try(armGentle, []int{l.encoder[armGentle]}); err != nil {
+				return err
+			} else if why == "" {
+				arms = append(arms, armGentle)
+			} else {
+				skip(armGentle, why)
+			}
 		}
 		if len(arms) == 2 {
 			return errors.New(strings.Join(l.res.Skipped, "\n\n") + "\n\nThe details are in " + join(home, "capture.log"))

@@ -41,7 +41,7 @@ jobs:
           sha256sum Replay150-Setup.exe Replay150-Benchmark.exe > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: PlayItBack-3.3.1
+          name: PlayItBack-3.4.0
           path: |
             Replay150-Setup.exe
             Replay150-Benchmark.exe
@@ -78,6 +78,13 @@ jobs:
           if ($p.ExitCode -ne 0) { exit 1 }
           Start-Sleep 3
           if (Get-Process PresentMon,check -ErrorAction SilentlyContinue) { "Something still runs after the benchmark"; exit 1 }
+          # Graphics priority can be lowered for another program.
+          $d = Start-Process -PassThru "$pwd\check.exe" "--benchmark-scene"
+          Start-Sleep 2
+          $e = Start-Process -PassThru -Wait "$pwd\check.exe" "--benchmark-ease $($d.Id)"
+          Get-Content benchmark-check.ease.txt
+          if (-not $d.HasExited) { $d.Kill() }
+          if ($e.ExitCode -ne 0) { exit 1 }
           # Setup replaces PresentMon while it runs.
           mkdir inuse | Out-Null; Copy-Item PresentMon.exe inuse
           $busy = Start-Process -PassThru -WindowStyle Hidden "$pwd\inuse\PresentMon.exe" "--no_csv --session_name InUse"
@@ -127,7 +134,7 @@ jobs:
       - if: steps.plan.outputs.go == 'yes'
         uses: actions/download-artifact@v4
         with:
-          name: PlayItBack-3.3.1
+          name: PlayItBack-3.4.0
           path: package
       - if: steps.plan.outputs.go == 'yes'
         env:

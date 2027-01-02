@@ -169,6 +169,7 @@ type session struct {
 	checkAfter          time.Time
 	c                   *exec.Cmd
 	done                chan bool
+	eased               chan error // Set when the graphics priority was asked for.
 	muted               chan bool
 	quiet               bool
 	health              chan string
@@ -259,6 +260,16 @@ func begin(hwnd uintptr, cfg settings, game string, history *ring) *session {
 	if handle, err := syscall.OpenProcess(0x200, false, uint32(c.Process.Pid)); err == nil {
 		kernel.NewProc("SetPriorityClass").Call(uintptr(handle), 0x4000)
 		syscall.CloseHandle(handle)
+	}
+	if cfg.gentle {
+		s.eased = make(chan error, 1)
+		go func() {
+			err := ease(c.Process.Pid)
+			if err != nil {
+				writeLog("graphics priority: %v", err)
+			}
+			s.eased <- err
+		}()
 	}
 	if in != nil {
 		go func() {
@@ -1024,6 +1035,7 @@ func ready() {
 				}
 				actual := effective
 				actual.Encoder = encoders[index]
+				actual.gentle = readMeasured().gentle(actual.desk.on)
 				writeLog("capture starting: %s, %s, encoder %s, height %d, %d FPS, %d Mbps, codec %d, audio %d kbps, source %d, mic %d, shape %d, screen %v, window %v, whole screen %v %s", currentVersion, filepath.Base(game), captureName(actual.Encoder), actual.Height, actual.FPS, actual.Mbps, actual.Codec, actual.AudioKbps, actual.Source, actual.Mic, actual.Shape, actual.screen, windowSize(h), actual.desk.on, grabNote)
 				s = begin(h, actual, game, history)
 			}

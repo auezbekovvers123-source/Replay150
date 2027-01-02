@@ -90,10 +90,18 @@ func answerScreen(text string) {
 	json.NewEncoder(os.Stdout).Encode(screenAnswer{d.on, d.adapter, d.output, d.vendor, why})
 }
 
-// measured is the encoder that cost less on this PC in the benchmark.
+// measured is what cost less on this PC in the benchmark.
 type measured struct {
-	Encoder int
-	Cards   []string
+	Encoder      int // -1 when no card was better.
+	Cards        []string
+	Driver       string `json:",omitempty"`
+	GentleWindow bool   // Letting the game's graphics work go first was better here.
+	GentleScreen bool
+	known        bool
+}
+
+func (m measured) gentle(screen bool) bool {
+	return m.known && (screen && m.GentleScreen || !screen && m.GentleWindow)
 }
 
 var measuredFile = join(home, "encoder.json")
@@ -104,21 +112,20 @@ func ownCards() []string {
 	slices.Sort(list)
 	return slices.Compact(list)
 }
-func keepMeasured(encoder int) error {
-	if encoder < 0 {
-		if err := os.Remove(measuredFile); !os.IsNotExist(err) {
-			return err
-		}
-		return nil
-	}
-	b, _ := json.Marshal(measured{encoder, ownCards()})
+func keepMeasured(m measured) error {
+	m.Cards = ownCards()
+	b, _ := json.Marshal(m)
 	return os.WriteFile(measuredFile, b, 0600)
 }
-func readMeasured() (int, bool) {
-	var m measured
+
+// readMeasured forgets results from other graphics cards.
+func readMeasured() measured {
+	none := measured{Encoder: -1}
+	m := none
 	b, err := os.ReadFile(measuredFile)
-	if err != nil || json.Unmarshal(b, &m) != nil || !slices.Equal(m.Cards, ownCards()) {
-		return 0, false
+	if err != nil || json.Unmarshal(b, &m) != nil || !slices.Equal(m.Cards, ownCards()) || m.Encoder < -1 || m.Encoder > directAMF || m.Encoder == automatic {
+		return none
 	}
-	return m.Encoder, m.Encoder >= 0 && m.Encoder < automatic || m.Encoder == directAMF
+	m.known = true
+	return m
 }
